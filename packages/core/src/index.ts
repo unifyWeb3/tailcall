@@ -12,3 +12,4 @@ export * from "./brier.js";
 export * from "./timing.js";
 export * from "./scoring.js";
 export * from "./evidence.js";
+export * from "./decimal.js";

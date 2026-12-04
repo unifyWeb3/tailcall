@@ -24,3 +24,39 @@ Actions minutes used are recorded here once the scheduled tick runs (budget: 900
 - GitHub Actions CI has not run yet: no remote is connected (the repo is private and not pushed).
 
 Deviations: D1–D31. Raw research bodies purged (D19, `research/evidence/PURGED.md`, not in git).
+
+## M1: data layer (done 2026-12-04)
+
+- Providers: `KeyProvider` (key only in the `x-cg-pro-api-key` header), `KeylessProvider`
+  (GeckoTerminal for onchain, public API otherwise), `ReplayProvider` (private cache, no network),
+  `X402Provider` (disabled stub, D23).
+- Limiter: token bucket at `CG_RPM_BUDGET` (default 300), jittered backoff honouring Retry-After,
+  circuit breaker, singleflight, per-cycle credit budget, SQLite credit ledger, `/key` headroom
+  guard with a 20% floor (fails closed while unknown).
+- Evidence cache: gzip + AES-256-GCM (encryption sub-key), files named by HMAC, atomic writes,
+  SQLite in WAL with `synchronous=FULL`; purge job (24 h) and `pnpm purge --all`.
+- zod schemas with invariants for `/key`, pool detail, minute OHLCV and liquidity_events; exact
+  decimals in core. pino logs with path redaction plus an exact-value scrub of every line.
+- Startup refuses to run if `LEDGER_KEY` does not match `ledger/key-fingerprint.json`.
+
+Proofs:
+
+- `pnpm run ci`: exit 0. Secret scan OK (62 sources), no `any` (44 files), `tsc` strict clean,
+  vitest 9 files, **77 tests passed** (core 42, data 35).
+- **Simulated 429** (`packages/data/test/client.test.ts`, "simulated 429"): a 429 with
+  `Retry-After: 7` then a 200 → one retry after at least 7,000 ms of virtual time, 2 credits
+  recorded, only the 200 stored. Two 429s → `HttpStatusError` after exactly 2 attempts (no loop).
+  An HTTP-date Retry-After is honoured too.
+- **Purge job test** (`packages/data/test/evidence.test.ts`, "purge job"): a payload 25 h old is
+  deleted and its row marked purged while a 23 h one stays; a refetch within 24 h keeps the
+  payload; crash leftovers are removed; `--all` deletes everything.
+- Other invariants under test: breaker open/half-open without sending or spending, singleflight
+  sharing, token-bucket pacing, cycle budget, headroom abstain, key never in params, logs, URLs
+  or errors, encrypted-at-rest with tamper detection, HMAC file names (not sha256).
+- **One live call logged** (`pnpm probe`, 2026-12-04 20:59:16 UTC): `GET /key` → HTTP 200,
+  1 credit, fetch_id 1, schema-valid. Plan "Other", 500 RPM (our budget 300), monthly credit
+  500,000, used 179, remaining 499,821, headroom 99.96%. Output and `data/` scanned for the exact
+  key values: no hits. The encrypted payload is in the gitignored `data/` and must be purged by
+  2026-12-05 20:59 UTC (`pnpm purge`) until the worker runs the purge job itself.
+
+Deviations: D32–D38.

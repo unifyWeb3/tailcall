@@ -13,7 +13,8 @@
     "check:no-any": "node scripts/check-no-any.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "probe": "tsx packages/data/src/cli/probe.ts"
+    "probe": "tsx packages/data/src/cli/probe.ts",
+    "purge": "tsx packages/data/src/cli/purge.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
