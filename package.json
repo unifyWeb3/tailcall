@@ -1,0 +1,25 @@
+{
+  "name": "tailcall",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
+    "ci": "pnpm run check:secrets && pnpm run check:no-any && pnpm run typecheck && pnpm run test",
+    "check:secrets": "node scripts/secret-scan.mjs",
+    "check:no-any": "node scripts/check-no-any.mjs",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "probe": "tsx packages/data/src/cli/probe.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "fast-check": "^4.11.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

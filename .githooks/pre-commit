@@ -1,0 +1,3 @@
+#!/bin/sh
+# Secrets guard (docs/DECISIONS.md D10). Do not bypass with --no-verify.
+exec node scripts/secret-scan.mjs --staged

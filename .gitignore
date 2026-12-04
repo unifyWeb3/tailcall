@@ -1,0 +1,27 @@
+# --- secrets: never committed (see scripts/secret-scan.mjs) ---
+.env
+.env.*
+!.env.example
+*.keypair.json
+keys/
+
+# --- private runtime data: raw Coingecko payloads stay out of git (research report section F) ---
+/data/
+
+# --- local research, agent tooling and reference clones (not part of the product) ---
+_refs/
+research/
+.agents/
+.claude/
+skills-lock.json
+COINGECKO-PROMPT-*.md
+long-tail-ai-agents-coingecko-research.md
+*:Zone.Identifier
+
+# --- build and tooling output ---
+node_modules/
+dist/
+.next/
+coverage/
+*.tsbuildinfo
+.vitest-cache/
