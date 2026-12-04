@@ -1,0 +1,13 @@
+{
+  "name": "@tailcall/worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tailcall/agent": "workspace:*",
+    "@tailcall/core": "workspace:*",
+    "@tailcall/data": "workspace:*",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  }
+}

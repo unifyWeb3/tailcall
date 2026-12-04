@@ -60,3 +60,22 @@ Proofs:
   2026-12-05 20:59 UTC (`pnpm purge`) until the worker runs the purge job itself.
 
 Deviations: D32–D38.
+
+## M2: agent core and shadow runner (in progress)
+
+- LLM structured-output smoke test (`pnpm llm:smoke`, 2026-12-04 21:12 UTC), model
+  `minimaxai/minimax-m3.1-flash` at `integrate.api.nvidia.com`, temperature 0:
+
+  | Mode | HTTP | Schema-valid | Exact answer | Latency |
+  |---|---|---|---|---|
+  | `json_schema` (strict) | 200 | yes | yes | 55.2 s |
+  | `nvext.guided_json` | 400 (unknown field) | no | no | 39.6 s |
+  | `json_object` | 200 | yes | yes | 45.2 s |
+  | prompt only | 200 | yes | yes | 43.4 s |
+
+  About 300 prompt and 20 completion tokens each; no `<think>` blocks. Latency is the risk (D41).
+- Done so far: LLM client (`packages/agent/src/llm.ts`), schemas for pool lists, token info,
+  top holders and trades, DB migration 2 (cards, LLM log, shadow calls, LP events seen,
+  abstentions, heartbeat) and the 24 h purge of cards and LLM transcripts.
+- Not done yet: featurizer, planner, analyst, verifier, skeptic, gates, resolvers, injection
+  tests, shadow runner, sample cards.

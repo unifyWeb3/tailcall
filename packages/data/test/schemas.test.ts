@@ -23,7 +23,7 @@ function pool(over: Record<string, unknown> = {}, id = `solana_${ADDR}`): unknow
         unknown_future_field: { anything: 1 },
         ...over,
       },
-      relationships: { dex: { data: { id: "meteora-damm-v2", type: "dex" } } },
+      relationships: { dex: { data: { id: "meteora-damm-v2", type: "dex" } }, base_token: { data: { id: "solana_SyntheticMint11111111111111111111111111" } } },
     },
   };
 }

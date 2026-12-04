@@ -14,7 +14,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "probe": "tsx packages/data/src/cli/probe.ts",
-    "purge": "tsx packages/data/src/cli/purge.ts"
+    "purge": "tsx packages/data/src/cli/purge.ts",
+    "llm:smoke": "tsx packages/agent/src/cli/llm-smoke.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

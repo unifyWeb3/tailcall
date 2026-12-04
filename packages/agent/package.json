@@ -1,0 +1,15 @@
+{
+  "name": "@tailcall/agent",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@tailcall/core": "workspace:*",
+    "@tailcall/data": "workspace:*",
+    "pino": "^10.4.0",
+    "zod": "^4.6.7"
+  }
+}

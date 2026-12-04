@@ -5,6 +5,8 @@ import { z } from "zod";
 import { absDec, addDec, cmpDec, decimalFromNumber, mulDecInt, parseDecimal, subDec } from "@tailcall/core";
 
 const decimalString = z.string().regex(/^\d+(\.\d+)?([eE][-+]?\d+)?$/, "non-negative decimal string");
+const signedDecimalString = z.string().regex(/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/, "decimal string");
+const launchpad = z.object({ completed: z.boolean(), graduation_percentage: z.number().nullable().optional() }).nullable().optional();
 const isoTime = z.string().datetime({ offset: true });
 
 export const keyStatusSchema = z.object({
@@ -32,9 +34,12 @@ export const poolDetailSchema = z.object({
       locked_liquidity_percentage: decimalString.nullable(),
       pool_created_at: isoTime,
       transactions: z.object({ h1: txWindow }).catchall(txWindow),
+      price_change_percentage: z.record(z.string(), signedDecimalString.nullable()).optional(),
+      volume_usd: z.record(z.string(), decimalString.nullable()).optional(),
+      launchpad_details: launchpad,
     }),
     relationships: z
-      .object({ dex: z.object({ data: z.object({ id: z.string() }) }) })
+      .object({ dex: z.object({ data: z.object({ id: z.string() }) }), base_token: z.object({ data: z.object({ id: z.string() }) }) })
       .loose(),
   }),
 });
@@ -140,4 +145,65 @@ export function checkLiquidityEvents(body: Uint8Array): Checked<LiquidityEvents>
     });
     return issues;
   });
+}
+
+export const poolListSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      attributes: z.object({ address: z.string().min(1), pool_created_at: isoTime.nullable(), reserve_in_usd: decimalString.nullable() }),
+      relationships: z.object({ dex: z.object({ data: z.object({ id: z.string() }) }), base_token: z.object({ data: z.object({ id: z.string() }) }) }).loose(),
+    }),
+  ),
+});
+export type PoolList = z.infer<typeof poolListSchema>;
+
+export const tokenInfoSchema = z.object({
+  data: z.object({
+    id: z.string(),
+    attributes: z.object({
+      address: z.string().min(1),
+      name: z.string().nullable(),
+      symbol: z.string().nullable(),
+      gt_score: z.number().finite().nullable(),
+      holders: z
+        .object({ count: z.number().int().nullable(), distribution_percentage: z.object({ top_10: decimalString.nullable() }).loose().nullable() })
+        .nullable(),
+      mint_authority: z.string().nullable(),
+      freeze_authority: z.string().nullable(),
+      is_honeypot: z.union([z.string(), z.boolean()]).nullable(),
+      launchpad_details: launchpad,
+    }),
+  }),
+});
+export type TokenInfo = z.infer<typeof tokenInfoSchema>;
+
+export const topHoldersSchema = z.object({
+  data: z.object({
+    attributes: z.object({
+      holders: z.array(z.object({ rank: z.number().int().positive(), address: z.string(), percentage: decimalString.nullable() })),
+    }),
+  }),
+});
+export type TopHolders = z.infer<typeof topHoldersSchema>;
+
+export const tradesSchema = z.object({
+  data: z.array(z.object({ attributes: z.object({ kind: z.enum(["buy", "sell"]), volume_in_usd: decimalString.nullable(), block_timestamp: isoTime }) })),
+});
+export type Trades = z.infer<typeof tradesSchema>;
+
+export function checkPoolList(body: Uint8Array): Checked<PoolList> {
+  return withSchema(poolListSchema, body, (l) => l.data.filter((p) => !p.id.startsWith("solana_")).map((p) => `pool ${p.id.slice(0, 20)} is not on solana`));
+}
+
+export function checkTokenInfo(body: Uint8Array, requestedAddress: string): Checked<TokenInfo> {
+  return withSchema(tokenInfoSchema, body, (t) => (t.data.attributes.address === requestedAddress ? [] : ["token address differs from the requested one"]));
+}
+
+export function checkTopHolders(body: Uint8Array): Checked<TopHolders> {
+  return withSchema(topHoldersSchema, body, () => []);
+}
+
+export function checkTrades(body: Uint8Array): Checked<Trades> {
+  return withSchema(tradesSchema, body, () => []);
 }

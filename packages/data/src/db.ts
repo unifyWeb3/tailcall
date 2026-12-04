@@ -40,7 +40,81 @@ const MIGRATIONS: readonly string[] = [
      used               INTEGER NOT NULL,
      remaining          INTEGER NOT NULL
    );`,
+  // M2: agent and shadow runner. card_json, request_json and content hold Coingecko-derived values,
+  // so purgeDerived() nulls them after 24 h like the payload files; the other columns stay.
+  `CREATE TABLE cards (
+     card_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+     pool          TEXT    NOT NULL,
+     dex           TEXT,
+     created_at_ms INTEGER NOT NULL,
+     mode          TEXT    NOT NULL,
+     card_json     TEXT,
+     purged_at_ms  INTEGER
+   );
+   CREATE TABLE llm_log (
+     id                INTEGER PRIMARY KEY AUTOINCREMENT,
+     at_ms             INTEGER NOT NULL,
+     purpose           TEXT    NOT NULL,
+     model             TEXT    NOT NULL,
+     mode              TEXT    NOT NULL,
+     http_status       INTEGER,
+     error             TEXT,
+     latency_ms        INTEGER NOT NULL,
+     prompt_tokens     INTEGER,
+     completion_tokens INTEGER,
+     request_json      TEXT,
+     content           TEXT,
+     purged_at_ms      INTEGER
+   );
+   CREATE TABLE shadow_calls (
+     id            INTEGER PRIMARY KEY AUTOINCREMENT,
+     pool          TEXT    NOT NULL,
+     dex           TEXT,
+     rule_id       INTEGER NOT NULL,
+     decided_at    INTEGER NOT NULL,
+     t0            INTEGER NOT NULL,
+     horizon_ts    INTEGER NOT NULL,
+     p_bps         INTEGER NOT NULL,
+     gate_bits     INTEGER NOT NULL,
+     lp_dex_listed INTEGER,
+     card_id       INTEGER,
+     status        TEXT    NOT NULL DEFAULT 'OPEN',
+     outcome       INTEGER,
+     code          TEXT,
+     resolved_at   INTEGER,
+     attempts      INTEGER NOT NULL DEFAULT 0,
+     last_error    TEXT,
+     UNIQUE (pool, rule_id, t0)
+   );
+   CREATE INDEX shadow_open ON shadow_calls(status, horizon_ts);
+   CREATE TABLE lp_events_seen (
+     dex       TEXT NOT NULL,
+     pool      TEXT NOT NULL,
+     event_key TEXT NOT NULL,
+     kind      TEXT NOT NULL,
+     PRIMARY KEY (pool, event_key)
+   );
+   CREATE TABLE abstentions (
+     id        INTEGER PRIMARY KEY AUTOINCREMENT,
+     at_ms     INTEGER NOT NULL,
+     stage     TEXT    NOT NULL,
+     reason    TEXT    NOT NULL
+   );
+   CREATE TABLE heartbeat (
+     id        INTEGER PRIMARY KEY CHECK (id = 1),
+     at_ms     INTEGER NOT NULL,
+     mode      TEXT    NOT NULL,
+     tick      INTEGER NOT NULL
+   );`,
 ];
+
+/** Nulls Coingecko-derived content (cards, LLM transcripts) older than `maxAgeMs`; rows stay. */
+export function purgeDerived(db: Db, nowMs: number, maxAgeMs: number): { cards: number; llm: number } {
+  const cutoff = nowMs - maxAgeMs;
+  const cards = db.prepare(`UPDATE cards SET card_json = NULL, purged_at_ms = ? WHERE created_at_ms < ? AND purged_at_ms IS NULL`).run(nowMs, cutoff).changes;
+  const llm = db.prepare(`UPDATE llm_log SET request_json = NULL, content = NULL, purged_at_ms = ? WHERE at_ms < ? AND purged_at_ms IS NULL`).run(nowMs, cutoff).changes;
+  return { cards, llm };
+}
 
 export function openDb(path: string): Db {
   const db = new Database(path);
