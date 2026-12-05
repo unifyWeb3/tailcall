@@ -121,7 +121,16 @@ Commit: see `git log` ("M2: agent core and shadow runner"). Partial checkpoint b
   - Tick 2 (~01:16 UTC): 1 analysed, first-pass grounded, 10 credits, **2 shadow calls**
     (LP_HOLD 9200, NO_CRASH 7200), t0 213 s after the decision, gate bits 255 and 511
     (shadow runs every gate except the LP coverage gate, D48).
-  - Every evidence item fetched in both ticks passed its schema check; no secret in any output
+  - Tick 3 (2026-12-05 02:31 UTC, resolve only): **both calls resolved from live data**:
+    LP_HOLD YES (the pool's DEX showed no add or remove events at all), NO_CRASH NO (the low fell
+    below half the reference close; our 7200 bps was a miss). 7 credits.
+  - `worker report` at 02:31 UTC (aggregates only, no pool or token): 3 ticks over 1.34 h,
+    3 analyses (1 call card, 2 evidence-only), 11 LLM calls, 0 failures, median 6.7 s;
+    first-pass grounding 1 of 3 (ticks 1–2 ran before D53–D55); 44 credits since start,
+    499,785 of 500,000 monthly credits left. LP coverage so far: pumpswap, 1 pool, 0 adds,
+    0 removes. That is the reason the coverage gate exists: an empty history makes LP_HOLD
+    an easy YES.
+  - Every evidence item fetched in these ticks passed its schema check; no secret in any output
     or in `data/` (secret scan).
 
 ### Deviations (DECISIONS D42–D55)
