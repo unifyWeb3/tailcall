@@ -20,6 +20,8 @@ export interface RuleAgg {
   readonly mean_p_bps: number | null;
   /** Mean Brier of the shadow forecasts on resolved calls (×1e8 like brier_e8), for orientation only. */
   readonly mean_brier_e8: number | null;
+  /** Spread (max − min) of the verifier-passing analyst runs per call, in bps (D57). */
+  readonly spread_bps: { readonly calls: number; readonly mean: number | null; readonly median: number | null; readonly max: number | null };
 }
 
 export interface ShadowReport {
@@ -34,11 +36,57 @@ export interface ShadowReport {
   readonly abstentions_by_stage: Readonly<Record<string, number>>;
   readonly top_gate_failures: readonly { reason: string; count: number }[];
   readonly llm: { readonly calls: number; readonly failures: number; readonly median_latency_ms: number | null; readonly by_purpose: Readonly<Record<string, number>> };
-  readonly grounding: { readonly analyses: number; readonly first_pass_grounded: number; readonly first_pass_rate: number | null };
+  /**
+   * C2 first-pass grounding. Per analysis: round 1 had ≥ 2 passing runs. Per run: passing runs over
+   * runs that answered in round 1 (D57).
+   */
+  readonly grounding: {
+    readonly analyses: number;
+    readonly first_pass_grounded: number;
+    readonly first_pass_rate: number | null;
+    readonly runs: number;
+    readonly runs_passed: number;
+    readonly run_pass_rate: number | null;
+  };
+  /** Tick wall time from tick_log (ticks recorded since migration 4). */
+  readonly tick_wall_ms: { readonly ticks: number; readonly p50: number | null; readonly p95: number | null; readonly max: number | null };
   readonly credits: { readonly since_start: number; readonly last_key_remaining: number | null; readonly monthly_credit: number | null };
 }
 
 const r4 = (x: number): number => Math.round(x * 10_000) / 10_000;
+
+/** Nearest-rank quantile of an ascending array. */
+export function quantile(sorted: readonly number[], q: number): number | null {
+  if (sorted.length === 0) return null;
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(q * sorted.length) - 1))] ?? null;
+}
+
+/**
+ * ledger/shadow-spread.json: our own analyst outputs per shadow call (rule, times, sealed p, the
+ * passing runs' p and spread, outcome). No pool, token, DEX or Coingecko value (terms-safe mode).
+ */
+export function buildSpreadLedger(db: Db, nowMs: number): { v: 1; generated_at: string; note: string; calls: unknown[] } {
+  const rows = db
+    .prepare(`SELECT id, rule_id, decided_at, t0, p_bps, p_runs, spread_bps, status, outcome, code FROM shadow_calls WHERE p_runs IS NOT NULL ORDER BY id`)
+    .all() as { id: number; rule_id: number; decided_at: number; t0: number; p_bps: number; p_runs: string; spread_bps: number; status: string; outcome: number | null; code: string | null }[];
+  return {
+    v: 1,
+    generated_at: new Date(nowMs).toISOString(),
+    note: "Shadow mode (no chain writes). p_bps is the median of the verifier-passing analyst runs (D57); p_runs are those runs; spread_bps = max - min.",
+    calls: rows.map((r) => ({
+      shadow_id: r.id,
+      rule: isRuleId(r.rule_id) ? RULE_SPECS[r.rule_id].name : String(r.rule_id),
+      decided_at: r.decided_at,
+      t0: r.t0,
+      p_bps: r.p_bps,
+      p_runs: JSON.parse(r.p_runs) as number[],
+      spread_bps: r.spread_bps,
+      status: r.status,
+      outcome: r.outcome,
+      code: r.code,
+    })),
+  };
+}
 
 export function buildReport(db: Db, nowMs: number): ShadowReport {
   const started = (db.prepare(`SELECT v FROM shadow_meta WHERE k = 'started_at_ms'`).get() as { v: string } | undefined)?.v;
@@ -48,7 +96,8 @@ export function buildReport(db: Db, nowMs: number): ShadowReport {
   const rules: RuleAgg[] = [];
   for (const id of [1, 2]) {
     if (!isRuleId(id)) continue;
-    const rows = db.prepare(`SELECT status, outcome, code, p_bps FROM shadow_calls WHERE rule_id = ?`).all(id) as { status: string; outcome: number | null; code: string | null; p_bps: number }[];
+    const rows = db.prepare(`SELECT status, outcome, code, p_bps, spread_bps FROM shadow_calls WHERE rule_id = ?`).all(id) as { status: string; outcome: number | null; code: string | null; p_bps: number; spread_bps: number | null }[];
+    const spreads = rows.map((r) => r.spread_bps).filter((x): x is number => x !== null).sort((a, b) => a - b);
     const resolved = rows.filter((r) => r.status === "RESOLVED");
     const yes = resolved.filter((r) => r.outcome === 1).length;
     const unres = rows.filter((r) => r.status === "UNRESOLVABLE");
@@ -69,6 +118,12 @@ export function buildReport(db: Db, nowMs: number): ShadowReport {
       void_codes: codes,
       mean_p_bps: rows.length ? Math.round(rows.reduce((a, r) => a + r.p_bps, 0) / rows.length) : null,
       mean_brier_e8: brier.length ? Math.round(brier.reduce((a, b) => a + b, 0) / brier.length) : null,
+      spread_bps: {
+        calls: spreads.length,
+        mean: spreads.length ? Math.round(spreads.reduce((a, b) => a + b, 0) / spreads.length) : null,
+        median: quantile(spreads, 0.5),
+        max: spreads.length ? (spreads[spreads.length - 1] ?? null) : null,
+      },
     });
   }
 
@@ -91,7 +146,8 @@ export function buildReport(db: Db, nowMs: number): ShadowReport {
   for (const r of llmRows) byPurpose[r.purpose] = (byPurpose[r.purpose] ?? 0) + 1;
 
   const g = db.prepare(`SELECT v FROM shadow_meta WHERE k = 'grounding'`).get() as { v: string } | undefined;
-  const grounding = g ? (JSON.parse(g.v) as { analyses: number; first_pass_grounded: number }) : { analyses: 0, first_pass_grounded: 0 };
+  const grounding = { analyses: 0, first_pass_grounded: 0, runs: 0, runs_passed: 0, ...(g ? (JSON.parse(g.v) as Partial<Record<string, number>>) : {}) };
+  const walls = (db.prepare(`SELECT ended_ms - started_ms AS ms FROM tick_log ORDER BY ms`).all() as { ms: number }[]).map((r) => r.ms);
 
   const credits = startedMs === null ? 0 : (db.prepare(`SELECT COALESCE(SUM(credits), 0) AS n FROM credit_log WHERE at_ms >= ?`).get(startedMs) as { n: number }).n;
   const key = db.prepare(`SELECT remaining, monthly_credit FROM key_status WHERE id = 1`).get() as { remaining: number; monthly_credit: number } | undefined;
@@ -108,7 +164,12 @@ export function buildReport(db: Db, nowMs: number): ShadowReport {
     abstentions_by_stage: stages,
     top_gate_failures: gateFails,
     llm: { calls: llmRows.length, failures: llmRows.filter((r) => r.error !== null).length, median_latency_ms: lat.length ? (lat[Math.floor(lat.length / 2)] ?? null) : null, by_purpose: byPurpose },
-    grounding: { ...grounding, first_pass_rate: grounding.analyses ? r4(grounding.first_pass_grounded / grounding.analyses) : null },
+    grounding: {
+      ...grounding,
+      first_pass_rate: grounding.analyses ? r4(grounding.first_pass_grounded / grounding.analyses) : null,
+      run_pass_rate: grounding.runs ? r4(grounding.runs_passed / grounding.runs) : null,
+    },
+    tick_wall_ms: { ticks: walls.length, p50: quantile(walls, 0.5), p95: quantile(walls, 0.95), max: walls.length ? (walls[walls.length - 1] ?? null) : null },
     credits: { since_start: credits, last_key_remaining: key?.remaining ?? null, monthly_credit: key?.monthly_credit ?? null },
   };
 }

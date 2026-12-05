@@ -20,7 +20,8 @@
     "shadow": "tsx apps/worker/src/main.ts --shadow --daemon",
     "shadow:report": "tsx apps/worker/src/main.ts report",
     "agent:samples": "tsx packages/agent/src/cli/samples.ts",
-    "llm:injection": "tsx packages/agent/src/cli/injection.ts"
+    "llm:injection": "tsx packages/agent/src/cli/injection.ts",
+    "llm:compare": "tsx packages/agent/src/cli/compare.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

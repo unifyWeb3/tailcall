@@ -92,13 +92,14 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     const p = P();
     const { deps, seen } = setup(p, (role, n) => {
       if (role === "planner") return { requests: [] };
-      if (role === "analyst") return n === 0 ? { ...goodAnalyst(p), summary: "Reserve is $99k and rising." } : goodAnalyst(p);
+      // Round 1: all three runs ungrounded; round 2 grounded.
+      if (role === "analyst") return n < 3 ? { ...goodAnalyst(p), summary: "Reserve is $99k and rising." } : goodAnalyst(p);
       return noVeto;
     });
     const r = await runPipeline(cand(p), deps);
     expect(r.firstPassGrounded).toBe(false);
     expect(r.card.status).toBe("call");
-    const second = seen.filter((s) => s.role === "analyst")[1];
+    const second = seen.filter((s) => s.role === "analyst")[3];
     expect(second?.user).toContain('the number "$99k"');
   });
 
@@ -110,9 +111,131 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     expect(r.card.status).toBe("evidence_only");
     expect(r.card.narrative).toBeNull();
     expect(r.calls).toHaveLength(0);
-    expect(seen.filter((s) => s.role === "analyst")).toHaveLength(2);
+    expect(seen.filter((s) => s.role === "analyst")).toHaveLength(6);
     expect(seen.some((s) => s.role === "skeptic")).toBe(false);
     expect(r.card.features.length).toBeGreaterThan(10);
+  });
+
+  // D57: only verifier-passing runs count. The failing run carries a wrong asserted value (so it
+  // fails verification) and a marker word in its claim and summary.
+  const passing = (p: SyntheticPool, lp: number, nc: number, tag: string): AnalystOutput => ({
+    ...goodAnalyst(p),
+    calls: [{ rule: "LP_HOLD_1H", p_bps: lp }, { rule: "NO_CRASH_1H", p_bps: nc }],
+    summary: `Steady two-sided flow ${tag}.`,
+  });
+  const failing = (p: SyntheticPool, lp: number, nc: number): AnalystOutput => ({
+    calls: [{ rule: "LP_HOLD_1H", p_bps: lp }, { rule: "NO_CRASH_1H", p_bps: nc }],
+    claims: [
+      { feature: "reserve_usd", text: "Zebramarker reserve is 50000.", asserted_value: "50000", comparator: "eq", tolerance: "0" },
+      { feature: "mint_authority", text: "Mint authority is revoked.", asserted_value: "no", comparator: "eq", tolerance: "0" },
+    ],
+    summary: "Zebramarker summary.",
+  });
+
+  it("D57 (1): a failing run with an extreme p never changes the sealed p; p_runs and spread cover passing runs only", async () => {
+    const run = async (extreme: number) => {
+      const p = P();
+      const { deps, seen } = setup(p, (role, n) => {
+        if (role === "planner") return { requests: [] };
+        if (role === "skeptic") return noVeto;
+        return n === 0 ? passing(p, 8000, 9000, "alpha") : n === 1 ? failing(p, extreme, extreme) : passing(p, 8400, 9200, "bravo");
+      });
+      const r = await runPipeline(cand(p), deps);
+      h?.cleanup();
+      h = undefined;
+      return { r, seen };
+    };
+    const hi = await run(9900);
+    const lo = await run(100);
+    for (const { r, seen } of [hi, lo]) {
+      expect(seen.filter((s) => s.role === "analyst")).toHaveLength(3);
+      // Exactly two pass: the sealed p is their mean, rounded to a whole bps.
+      expect(r.calls.find((c) => c.rule === "LP_HOLD_1H")).toMatchObject({ pBps: 8200, pRuns: [8000, 8400], spreadBps: 400 });
+      expect(r.calls.find((c) => c.rule === "NO_CRASH_1H")).toMatchObject({ pBps: 9100, pRuns: [9000, 9200], spreadBps: 200 });
+      expect(r.card.calls.find((c) => c.rule === "LP_HOLD_1H")).toMatchObject({ p_bps: 8200, p_runs: [8000, 8400], spread_bps: 400 });
+      expect(r.firstPassGrounded).toBe(true);
+      expect(r.rounds).toEqual([{ round: 1, answered: 3, passed: 2 }]);
+      expect(r.failedRuns).toHaveLength(1);
+      // Both passing runs are 300 bps from the sealed p; the first wins the tie. The skeptic sees
+      // that run only, with the sealed p.
+      const sk = seen.filter((s) => s.role === "skeptic");
+      expect(sk).toHaveLength(1);
+      expect(sk[0]?.user).toContain("Steady two-sided flow alpha.");
+      expect(sk[0]?.user).not.toContain("bravo");
+      expect(sk[0]?.user).not.toContain("Zebramarker");
+      expect(sk[0]?.user).toContain('"p_bps":8200');
+      expect(r.card.narrative?.summary).toBe("Steady two-sided flow alpha.");
+    }
+    expect(hi.r.calls.map((c) => [c.rule, c.pBps])).toEqual(lo.r.calls.map((c) => [c.rule, c.pBps]));
+  });
+
+  it("D57 (2): 1 of 3 passing, and again after one retry: grounding gate fails, no call, no skeptic", async () => {
+    const p = P();
+    const { deps, seen } = setup(p, (role, n) => {
+      if (role === "planner") return { requests: [] };
+      if (role === "skeptic") return noVeto;
+      return n % 3 === 0 ? passing(p, 8000, 9000, "alpha") : failing(p, 9900, 9900);
+    });
+    const r = await runPipeline(cand(p), deps);
+    expect(seen.filter((s) => s.role === "analyst")).toHaveLength(6);
+    expect(seen.some((s) => s.role === "skeptic")).toBe(false);
+    expect(r.calls).toHaveLength(0);
+    expect(r.card.status).toBe("evidence_only");
+    expect(r.card.narrative).toBeNull();
+    expect(r.card.grounding.rounds).toEqual([{ round: 1, answered: 3, passed: 1 }, { round: 2, answered: 3, passed: 1 }]);
+    expect(r.firstPassGrounded).toBe(false);
+    expect(r.abstentions.some((a) => a.stage === "grounding")).toBe(true);
+    // The retry is told what failed.
+    expect(seen.filter((s) => s.role === "analyst")[3]?.user).toContain("failed verification");
+    // Rounds are not pooled: 1 + 1 passing runs across rounds is still no call.
+    expect(JSON.stringify(r.card)).not.toContain("Zebramarker");
+  });
+
+  it("D57 (3): the published card contains no claim or text from a failed run", async () => {
+    const p = P();
+    const { deps } = setup(p, (role, n) => {
+      if (role === "planner") return { requests: [] };
+      if (role === "skeptic") return noVeto;
+      return n === 2 ? failing(p, 9900, 9900) : passing(p, 8000, 9000, "alpha");
+    });
+    const r = await runPipeline(cand(p), deps);
+    expect(r.card.status).toBe("call");
+    const card = JSON.stringify(r.card);
+    expect(card).not.toContain("Zebramarker");
+    expect(card).not.toContain("9900");
+    expect(r.card.narrative?.claims.map((c) => c.text)).toEqual(goodAnalyst(p).claims.map((c) => c.text));
+    expect(r.card.grounding.rejected).toEqual([]);
+    // The failure is kept for the log and the C2 first-pass rate only.
+    expect(r.failedRuns).toEqual([{ round: 1, reasons: expect.arrayContaining([expect.stringContaining("Zebramarker")]) }]);
+  });
+
+  it("ensemble: one run failing at HTTP level leaves the mean of the two passing runs", async () => {
+    const p = P();
+    const { deps } = setup(p, (role, n) => {
+      if (role === "planner") return { requests: [] };
+      if (role === "skeptic") return noVeto;
+      if (n === 0) return { httpStatus: 500, text: "x" };
+      return { ...goodAnalyst(p), calls: [{ rule: "LP_HOLD_1H", p_bps: n === 1 ? 7000 : 8001 }, { rule: "NO_CRASH_1H", p_bps: 9000 }] };
+    });
+    const r = await runPipeline(cand(p), deps);
+    expect(r.calls.find((c) => c.rule === "LP_HOLD_1H")).toMatchObject({ pBps: 7501, pRuns: [7000, 8001], spreadBps: 1001 });
+  });
+
+  it("terms: every card that carries a Coingecko-derived value carries the Powered by Coingecko attribution", async () => {
+    const scenarios: { name: string; pool: SyntheticPool; handler: (role: Role, n: number) => Reply; llmDown?: boolean }[] = [
+      { name: "call", pool: P(), handler: (role) => (role === "planner" ? { requests: [] } : role === "analyst" ? goodAnalyst(P()) : noVeto) },
+      { name: "evidence_only", pool: P(), handler: (role) => (role === "planner" ? { requests: [] } : role === "analyst" ? failing(P(), 5000, 5000) : noVeto) },
+      { name: "llm down", pool: P(), handler: () => ({ httpStatus: 503, text: "down" }) },
+    ];
+    for (const sc of scenarios) {
+      const { deps } = setup(sc.pool, sc.handler);
+      const r = await runPipeline(cand(sc.pool), deps);
+      h?.cleanup();
+      h = undefined;
+      const showsData = r.card.features.length > 0 || r.card.narrative !== null;
+      expect(showsData, sc.name).toBe(true);
+      expect(r.card.attribution.some((a) => /powered by coingecko/i.test(a.text) && a.href.startsWith("https://www.coingecko.com/")), sc.name).toBe(true);
+    }
   });
 
   it("skeptic veto blocks only the vetoed rule and its reason is stored", async () => {

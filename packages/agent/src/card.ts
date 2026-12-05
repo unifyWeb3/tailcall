@@ -6,11 +6,14 @@ import { API_ATTRIBUTION, ONCHAIN_ATTRIBUTION } from "@tailcall/core";
 import type { Feature } from "./featurizer.js";
 import type { RuleName } from "./llmSchemas.js";
 
-export const CARD_VERSION = 1;
+export const CARD_VERSION = 2;
 
 export interface CardCall {
   readonly rule: RuleName;
+  /** Median of the analyst runs. */
   readonly p_bps: number;
+  readonly p_runs: readonly number[];
+  readonly spread_bps: number;
   readonly t0: number;
   readonly horizon_ts: number;
   readonly gates_ran: number;
@@ -21,6 +24,8 @@ export interface CardRuleDecision {
   readonly rule: RuleName;
   readonly decision: "call" | "no_call";
   readonly p_bps: number | null;
+  readonly p_runs: readonly number[];
+  readonly spread_bps: number | null;
   readonly failures: readonly string[];
   readonly skeptic: { readonly veto: boolean; readonly reason: string | null } | null;
 }
@@ -58,7 +63,17 @@ export interface Card {
   readonly rules: readonly CardRuleDecision[];
   readonly features: readonly CardFeature[];
   readonly narrative: { readonly summary: string; readonly claims: readonly CardClaim[] } | null;
-  readonly grounding: { readonly first_pass: boolean | null; readonly final: boolean | null; readonly rejected: readonly string[] };
+  /**
+   * rounds: per analyst round, runs answered and runs passing (counts only; a failed run's text
+   * never reaches the card). rejected: the chosen passing run's claims that failed again on fresh
+   * evidence, if any.
+   */
+  readonly grounding: {
+    readonly first_pass: boolean | null;
+    readonly final: boolean | null;
+    readonly rounds: readonly { readonly round: number; readonly answered: number; readonly passed: number }[];
+    readonly rejected: readonly string[];
+  };
   readonly attribution: readonly { readonly text: string; readonly href: string }[];
 }
 

@@ -3,7 +3,7 @@
 // 30 minutes old at t0; one batched pools/multi read (≤ 30 addresses, 1 credit) then drops the
 // ones that already fail the cheap universe checks before any per-pool spend.
 import { cmpDec, parseDecimal } from "@tailcall/core";
-import { checkPoolList, checkPoolMulti, type CoingeckoClient, type EvidenceStore } from "@tailcall/data";
+import { checkPoolList, checkPoolMulti, type CoingeckoClient, type EvidenceStore, type Rng } from "@tailcall/data";
 import type { Candidate } from "@tailcall/agent";
 import type { ShadowDb } from "./shadowDb.js";
 
@@ -44,7 +44,7 @@ export interface ScoutResult {
   readonly credits: number;
 }
 
-export async function scout(deps: { client: CoingeckoClient; store: EvidenceStore; sdb: ShadowDb; nowMs: () => number }, cfg: ScoutConfig, limit: number, signal?: AbortSignal): Promise<ScoutResult> {
+export async function scout(deps: { client: CoingeckoClient; store: EvidenceStore; sdb: ShadowDb; nowMs: () => number; rng: Rng }, cfg: ScoutConfig, limit: number, signal?: AbortSignal): Promise<ScoutResult> {
   const { client, store, sdb } = deps;
   let listed = 0;
   let credits = 0;
@@ -95,8 +95,24 @@ export async function scout(deps: { client: CoingeckoClient; store: EvidenceStor
     const w = byPool.get(a.address);
     if (ok && w) candidates.push({ pool: a.address, baseToken: w.base_token, dex: w.dex, source: w.source === "trending_pools" ? "trending_pools" : "new_pools" });
   }
-  // Prefer the most liquid survivors; cheap and deterministic.
-  const reserve = new Map(checked.value.data.map((p) => [p.attributes.address, p.attributes.reserve_in_usd ?? "0"]));
-  candidates.sort((x, y) => cmpDec(parseDecimal(reserve.get(y.pool) ?? "0"), parseDecimal(reserve.get(x.pool) ?? "0")));
-  return { listed, prefiltered: candidates.length, candidates: candidates.slice(0, limit), credits };
+  // Seeded random order among the eligible candidates (claim ledger addendum 2026-12-05): ordering
+  // by liquidity would pick the pools least likely to crash and leave NO_CRASH without NO outcomes.
+  // Sort by address first so the shuffle depends only on the set and the seed, not on API order.
+  candidates.sort((x, y) => (x.pool < y.pool ? -1 : x.pool > y.pool ? 1 : 0));
+  return { listed, prefiltered: candidates.length, candidates: seededShuffle(candidates, deps.rng).slice(0, limit), credits };
+}
+
+/** The candidate-order seed: the tick's start minute (UTC, minutes since epoch), as uint32. */
+export function orderSeedOf(tickStartMs: number): number {
+  return Math.floor(tickStartMs / 60_000) >>> 0;
+}
+
+/** Fisher–Yates with the injected RNG; returns a new array. */
+export function seededShuffle<T>(xs: readonly T[], rng: Rng): T[] {
+  const a = [...xs];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j] as T, a[i] as T];
+  }
+  return a;
 }

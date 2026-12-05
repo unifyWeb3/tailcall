@@ -2,11 +2,11 @@
 // agent on each candidate → record cards, shadow calls and abstentions. No chain writes exist in
 // this mode. A failing candidate is logged and skipped; the scheduler never blocks on it.
 import { RULES } from "@tailcall/core";
-import { PAYLOAD_MAX_AGE_MS, purgeDerived, refreshKeyStatus, type Clock, type Runtime } from "@tailcall/data";
+import { PAYLOAD_MAX_AGE_MS, purgeDerived, refreshKeyStatus, type Clock, type Rng, type Runtime } from "@tailcall/data";
 import { runPipeline, type JsonMode, type LlmClient, type RuleName } from "@tailcall/agent";
 import type { Logger } from "pino";
 import { resolveDue, type ResolveStats } from "./resolver.js";
-import { scout, type ScoutConfig } from "./scout.js";
+import { orderSeedOf, scout, type ScoutConfig } from "./scout.js";
 import type { ShadowDb } from "./shadowDb.js";
 
 export interface TickConfig {
@@ -25,6 +25,8 @@ export interface TickDeps {
   readonly clock: Clock;
   readonly log: Logger;
   readonly mode: "once" | "daemon";
+  /** Builds the RNG for the candidate order from the tick's seed (default: seededRng). */
+  readonly seeded: (seed: number) => Rng;
 }
 
 export interface TickSummary {
@@ -42,8 +44,10 @@ export interface TickSummary {
 export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSignal): Promise<TickSummary> {
   const { rt, sdb, clock, log } = d;
   const now = (): number => clock.nowMs();
-  sdb.setMetaOnce("started_at_ms", String(now()));
-  const tick = sdb.heartbeat(now(), `shadow-${d.mode}`);
+  const startedMs = now();
+  sdb.setMetaOnce("started_at_ms", String(startedMs));
+  const tick = sdb.heartbeat(startedMs, `shadow-${d.mode}`);
+  const orderSeed = orderSeedOf(startedMs);
 
   const files = rt.store.purge();
   const derived = purgeDerived(rt.db, now(), PAYLOAD_MAX_AGE_MS);
@@ -72,7 +76,7 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
   let analysed = 0;
   let calls = 0;
   try {
-    const s = await scout({ client: rt.client, store: rt.store, sdb, nowMs: now }, cfg.scout, cfg.maxCandidates, signal);
+    const s = await scout({ client: rt.client, store: rt.store, sdb, nowMs: now, rng: d.seeded(orderSeed) }, cfg.scout, cfg.maxCandidates, signal);
     listed = s.listed;
     prefiltered = s.prefiltered;
     for (const c of s.candidates) {
@@ -93,12 +97,13 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
         });
         analysed++;
         const cardId = sdb.insertCard(r.card, now());
-        if (r.firstPassGrounded !== null) sdb.countGrounding(r.firstPassGrounded);
+        if (r.firstPassGrounded !== null) sdb.countGrounding(r.firstPassGrounded, r.rounds[0]);
         for (const a of r.abstentions) sdb.abstain(now(), a.stage, a.reason);
         for (const call of r.calls) {
-          if (sdb.insertCall({ pool: c.pool, dex: c.dex, ruleId: call.ruleId, decidedAt: Math.floor(call.decidedAtMs / 1000), t0: call.t0, horizonTs: call.horizonTs, pBps: call.pBps, gateBits: call.gates.passed, cardId })) calls++;
+          if (sdb.insertCall({ pool: c.pool, dex: c.dex, ruleId: call.ruleId, decidedAt: Math.floor(call.decidedAtMs / 1000), t0: call.t0, horizonTs: call.horizonTs, pBps: call.pBps, pRuns: call.pRuns, spreadBps: call.spreadBps, gateBits: call.gates.passed, cardId })) calls++;
         }
-        log.info({ status: r.card.status, calls: r.calls.length, llmCalls: r.llmCalls }, "candidate analysed");
+        // Failed analyst runs: counted here and kept in llm_log (purged at 24 h); never on the card.
+        log.info({ status: r.card.status, calls: r.calls.length, llmCalls: r.llmCalls, failedRuns: r.failedRuns.length }, "candidate analysed");
       } catch (e) {
         if (signal?.aborted) break;
         errors++;
@@ -115,5 +120,6 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
     }
   }
   sdb.touchHeartbeat(now());
+  sdb.logTick({ tick, startedMs, endedMs: now(), orderSeed, analysed, calls });
   return { tick, purged: { files: files.filesDeleted, cards: derived.cards, llm: derived.llm }, resolve, listed, prefiltered, analysed, calls, creditsThisTick: rt.client.creditsThisCycle, errors };
 }

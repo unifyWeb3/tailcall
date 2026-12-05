@@ -1,0 +1,110 @@
+{
+  "run_at": "2026-12-05T03:37:57.614Z",
+  "model": "minimaxai/minimax-m3.1-flash",
+  "endpoint_host": "integrate.api.nvidia.com",
+  "strict_json_schema": {
+    "http_status": 200,
+    "schema_valid": true,
+    "error": null,
+    "latency_ms": 3266
+  },
+  "data_label": "SYNTHETIC FIXTURE (one pool, identical numbers every run)",
+  "pipeline_runs": 6,
+  "statuses": [
+    "call",
+    "call",
+    "call",
+    "call",
+    "call",
+    "call"
+  ],
+  "llm_calls": 42,
+  "llm_errors": [
+    "HTTP 429: {\"status\":429,\"title\":\"Too Many Requests\"}",
+    "HTTP 429: {\"status\":429,\"title\":\"Too Many Requests\"}",
+    "HTTP 429: {\"status\":429,\"title\":\"Too Many Requests\"}"
+  ],
+  "latency_ms": {
+    "all": {
+      "n": 39,
+      "p50": 15014,
+      "p95": 33504
+    },
+    "planner": {
+      "n": 6,
+      "p50": 10910,
+      "p95": 14820
+    },
+    "analyst": {
+      "n": 27,
+      "p50": 16021,
+      "p95": 33504
+    },
+    "skeptic": {
+      "n": 6,
+      "p50": 8370,
+      "p95": 11825
+    }
+  },
+  "pipeline_wall_ms": {
+    "p50": 52358,
+    "p95": 73204,
+    "max": 73204
+  },
+  "sealed_p_bps": {
+    "LP_HOLD_1H": {
+      "values": [
+        9200,
+        8500,
+        8200,
+        8500,
+        8350,
+        8350
+      ],
+      "n": 6,
+      "min": 8200,
+      "max": 9200,
+      "spread_bps": 1000
+    },
+    "NO_CRASH_1H": {
+      "values": [
+        8700,
+        8700,
+        7600,
+        8800,
+        7900,
+        7900
+      ],
+      "n": 6,
+      "min": 7600,
+      "max": 8800,
+      "spread_bps": 1200
+    }
+  },
+  "analyst_answers_p_bps": {
+    "LP_HOLD_1H": {
+      "n": 27,
+      "min": 8200,
+      "max": 9200,
+      "spread_bps": 1000
+    },
+    "NO_CRASH_1H": {
+      "n": 27,
+      "min": 7600,
+      "max": 9000,
+      "spread_bps": 1400
+    }
+  },
+  "passing_runs_per_round": [
+    1,
+    3,
+    3,
+    1,
+    3,
+    0,
+    3,
+    0,
+    2,
+    2
+  ]
+}

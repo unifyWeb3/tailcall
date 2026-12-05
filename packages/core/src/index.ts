@@ -14,3 +14,5 @@ export * from "./scoring.js";
 export * from "./evidence.js";
 export * from "./decimal.js";
 export * from "./resolve.js";
+export * from "./paidApi.js";
+export * from "./attributionCheck.js";

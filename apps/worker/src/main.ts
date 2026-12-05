@@ -8,9 +8,9 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError } from "@tailcall/core";
-import { createLogger, loadDataConfig, loadEnv, openRuntime, realClock, writeFileAtomic } from "@tailcall/data";
+import { createLogger, loadDataConfig, loadEnv, openRuntime, realClock, seededRng, writeFileAtomic } from "@tailcall/data";
 import { LlmClient, parseLlmConfig, RULE_NAMES, type JsonMode } from "@tailcall/agent";
-import { buildReport } from "./report.js";
+import { buildReport, buildSpreadLedger } from "./report.js";
 import { DEFAULT_SCOUT } from "./scout.js";
 import { ShadowDb } from "./shadowDb.js";
 import { shadowTick, type TickConfig } from "./tick.js";
@@ -84,9 +84,12 @@ async function main(): Promise<number> {
     process.on("SIGTERM", () => onSignal("SIGTERM"));
     process.on("SIGINT", () => onSignal("SIGINT"));
 
-    const deps = { rt, sdb, llm, clock: realClock, log, mode: once ? ("once" as const) : ("daemon" as const) };
+    const writeSpreadLedger = (): void =>
+      writeFileAtomic(join(root, "ledger", "shadow-spread.json"), new TextEncoder().encode(`${JSON.stringify(buildSpreadLedger(rt.db, realClock.nowMs()), null, 2)}\n`));
+    const deps = { rt, sdb, llm, clock: realClock, log, mode: once ? ("once" as const) : ("daemon" as const), seeded: seededRng };
     if (once) {
       const s = await shadowTick(deps, tickCfg, stop.signal);
+      writeSpreadLedger();
       console.log(JSON.stringify(s));
       writeFileSync(join(cfg.dataDir, "last-tick.json"), `${JSON.stringify(s)}\n`, { mode: 0o600 });
       return 0;
@@ -98,6 +101,7 @@ async function main(): Promise<number> {
         const started = realClock.nowMs();
         try {
           const s = await shadowTick(deps, tickCfg, stop.signal);
+          writeSpreadLedger();
           log.info(s, "tick done");
         } catch (e) {
           if (stop.signal.aborted) break;

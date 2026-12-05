@@ -9,5 +9,6 @@ export * from "./gates.js";
 export * from "./prompts.js";
 export * from "./steps.js";
 export * from "./card.js";
+export * from "./ensemble.js";
 export * from "./pipeline.js";
 export * from "./synthetic.js";

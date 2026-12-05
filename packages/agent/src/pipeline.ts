@@ -10,6 +10,7 @@ import { fetchAll, oldestFetchMs, type EvidenceDeps, type EvidenceItem, type Evi
 import { featurize, scalarAt, type Feature } from "./featurizer.js";
 import { evaluateGates, universeFailures, type GateResult } from "./gates.js";
 import type { JsonMode, LlmClient } from "./llm.js";
+import { ANALYST_RUNS, combineRuns, MIN_PASSING_RUNS, type AnalystRun, type RuleEnsemble } from "./ensemble.js";
 import { analystSchema, plannerSchema, skepticSchema, type AnalystOutput, type RuleName, type SkepticOutput } from "./llmSchemas.js";
 import { analystPrompt, plannerPrompt, PROMPT_VERSION, skepticPrompt } from "./prompts.js";
 import { runStep } from "./steps.js";
@@ -31,6 +32,9 @@ export interface CallDecision {
   readonly t0: number;
   readonly horizonTs: number;
   readonly gates: GateResult;
+  /** Each analyst run's p_bps for this rule, and max − min. */
+  readonly pRuns: readonly number[];
+  readonly spreadBps: number;
 }
 
 export interface Abstention {
@@ -59,9 +63,28 @@ export interface PipelineResult {
   readonly refreshed?: boolean;
   readonly calls: readonly CallDecision[];
   readonly abstentions: readonly Abstention[];
+  /** Round 1 had at least MIN_PASSING_RUNS passing runs; null when no analyst run answered. */
   readonly firstPassGrounded: boolean | null;
+  /** Per analyst round: runs that answered and runs that passed verification (C2 first-pass rate). */
+  readonly rounds: readonly GroundingRound[];
+  /** Runs that failed verification or the schema. Logged only; never on the card or in p. */
+  readonly failedRuns: readonly FailedRun[];
   readonly llmCalls: number;
 }
+
+export interface GroundingRound {
+  readonly round: number;
+  /** Runs that returned an answer (transport failures excluded). */
+  readonly answered: number;
+  readonly passed: number;
+}
+
+export interface FailedRun {
+  readonly round: number;
+  readonly reasons: readonly string[];
+}
+
+const isTransport = (e: string): boolean => e.startsWith("HTTP") || e === "timeout" || e.startsWith("network");
 
 /**
  * Evidence older than this at the decision is fetched again before the gates. The registered rule
@@ -119,7 +142,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     rules: [],
     features: [],
     narrative: null,
-    grounding: { first_pass: null, final: null, rejected: [] },
+    grounding: { first_pass: null, final: null, rounds: [], rejected: [] },
     attribution: CARD_ATTRIBUTION,
   };
   const abstain = (stage: string, reason: string, set?: EvidenceSet, features?: readonly Feature[]): PipelineResult => {
@@ -131,7 +154,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
       abstain_reason: `${stage}: ${reason}`,
       features: set && features ? cardFeatures(features, set) : [],
     };
-    return { card, calls: [], abstentions, firstPassGrounded: null, llmCalls };
+    return { card, calls: [], abstentions, firstPassGrounded: null, rounds: [], failedRuns: [], llmCalls };
   };
 
   // 1. Cheap checks before spending credits or LLM time.
@@ -170,37 +193,55 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
   for (const [k, v] of await fetchAll(deps.evidence, extras, target, signal)) set1.set(k, v);
   const f1 = featurize(set1, nowSec(), c.pool);
 
-  // 4. Analyst, verified; one regeneration with the failures fed back.
-  let analyst: AnalystOutput | undefined;
-  let verification: Verification | undefined;
-  let firstPass: boolean | null = null;
-  let feedback: string[] = [];
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const r = await runStep(llm, deps.llmMode, "analyst", analystPrompt(f1, openRules, feedback), analystSchema, ANALYST_MAX_TOKENS, signal);
-    llmCalls++;
-    if (!r.ok) {
-      if (attempt === 0) firstPass = false;
-      feedback = [`your answer was not valid: ${r.error}`];
-      if (r.error.startsWith("HTTP") || r.error === "timeout" || r.error.startsWith("network")) break;
-      continue;
+  // 4. Analyst ensemble (D57): ANALYST_RUNS parallel runs on the same prompt. Only runs that pass
+  //    the verifier count; at least MIN_PASSING_RUNS must pass, else one retry round with the
+  //    failures fed back, then the grounding gate fails. Rounds are not pooled.
+  let feedback: readonly string[] = [];
+  const rounds: GroundingRound[] = [];
+  const failedRuns: FailedRun[] = [];
+  let chosenRun: AnalystRun | undefined;
+  let perRule: readonly RuleEnsemble[] = [];
+  for (let round = 1; round <= 2; round++) {
+    const prompt = analystPrompt(f1, openRules, feedback);
+    const results = await Promise.all(Array.from({ length: ANALYST_RUNS }, () => runStep(llm, deps.llmMode, "analyst", prompt, analystSchema, ANALYST_MAX_TOKENS, signal)));
+    llmCalls += results.length;
+    const runs: AnalystRun[] = [];
+    let answered = 0;
+    for (const r of results) {
+      if (r.ok) {
+        answered++;
+        const run = { value: r.value, verification: verifyAll(r.value.claims, r.value.summary, set1, f1) };
+        runs.push(run);
+        if (!run.verification.grounded) failedRuns.push({ round, reasons: feedbackOf(run.verification) });
+      } else if (!isTransport(r.error)) {
+        answered++;
+        failedRuns.push({ round, reasons: [`your answer was not valid: ${r.error}`] });
+      }
     }
-    const v = verifyAll(r.value.claims, r.value.summary, set1, f1);
-    if (attempt === 0) firstPass = v.grounded;
-    analyst = r.value;
-    verification = v;
-    if (v.grounded) break;
-    feedback = feedbackOf(v);
+    const combined = combineRuns(runs, openRules);
+    rounds.push({ round, passed: combined.passing, answered });
+    if (combined.ok) {
+      chosenRun = runs[combined.chosen];
+      perRule = combined.perRule;
+      break;
+    }
+    // Feed back the problems of the failing answer with the fewest of them.
+    const thisRound = failedRuns.filter((f) => f.round === round).sort((a, b) => a.reasons.length - b.reasons.length);
+    feedback = thisRound[0]?.reasons ?? ["give a p_bps for every rule"];
+    if (answered === 0) break;
   }
+  const firstPass: boolean | null = rounds[0] && rounds[0].answered > 0 ? rounds[0].passed >= MIN_PASSING_RUNS : null;
+  const grounding0 = { first_pass: firstPass, rounds, rejected: [] as string[] };
   const evidenceOnly = (reason: string): PipelineResult => {
     const res = abstain("grounding", reason, set1, f1);
-    return {
-      ...res,
-      card: { ...res.card, status: "evidence_only", grounding: { first_pass: firstPass, final: false, rejected: verification ? feedbackOf(verification) : [] } },
-      firstPassGrounded: firstPass,
-    };
+    return { ...res, card: { ...res.card, status: "evidence_only", grounding: { ...grounding0, final: false } }, firstPassGrounded: firstPass, rounds, failedRuns };
   };
-  if (!analyst || !verification) return evidenceOnly("analyst returned no valid answer");
-  if (!verification.grounded) return evidenceOnly("claims or numerals failed verification after one regeneration");
+  if (rounds.every((r) => r.answered === 0)) return evidenceOnly("analyst returned no valid answer");
+  if (!chosenRun) return evidenceOnly(`fewer than ${MIN_PASSING_RUNS} of ${ANALYST_RUNS} analyst runs passed verification, after one retry`);
+  const verification = chosenRun.verification;
+  // What is published and what the skeptic sees: the chosen passing run's claims and summary,
+  // with the sealed p (median of the passing runs) per rule.
+  const analyst: AnalystOutput = { ...chosenRun.value, calls: perRule.map((e) => ({ rule: e.rule, p_bps: e.pBps })) };
 
   // 5. Skeptic: per-rule veto. No verdict means the skeptic gate fails.
   const sk = await runStep(llm, deps.llmMode, "skeptic", skepticPrompt(f1, analyst), skepticSchema, SKEPTIC_MAX_TOKENS, signal);
@@ -240,10 +281,13 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     });
     const failures = [...(call ? [] : ["analyst gave no probability for this rule"]), ...gates.failures.map((f) => `${f.gate}: ${f.reason}`)];
     const reason = verdict ? (findNumerals(verdict.reason).length === 0 ? sanitizeUntrusted(verdict.reason) : "(withheld: contained numbers)") : null;
-    rules.push({ rule, decision: call && gates.pass ? "call" : "no_call", p_bps: call?.p_bps ?? null, failures, skeptic: verdict ? { veto: verdict.veto, reason } : null });
+    const ens = perRule.find((e) => e.rule === rule);
+    const pRuns = ens?.runs ?? [];
+    const spreadBps = ens?.spreadBps ?? 0;
+    rules.push({ rule, decision: call && gates.pass ? "call" : "no_call", p_bps: call?.p_bps ?? null, p_runs: pRuns, spread_bps: ens ? spreadBps : null, failures, skeptic: verdict ? { veto: verdict.veto, reason } : null });
     if (call && gates.pass) {
       const ruleId = RULES[rule];
-      calls.push({ rule, ruleId, pBps: call.p_bps, decidedAtMs, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, gates });
+      calls.push({ rule, ruleId, pBps: call.p_bps, decidedAtMs, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, gates, pRuns, spreadBps });
     } else {
       for (const f of failures) abstentions.push({ stage: `gate:${rule}`, reason: f });
     }
@@ -264,11 +308,12 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     generated_at: new Date(decidedAtMs).toISOString(),
     token_untrusted: untrustedOf(set2),
     status: calls.length ? "call" : v2.grounded ? "no_call" : "evidence_only",
-    calls: calls.map((x) => ({ rule: x.rule, p_bps: x.pBps, t0: x.t0, horizon_ts: x.horizonTs, gates_ran: x.gates.ran, gates_passed: x.gates.passed })),
+    calls: calls.map((x) => ({ rule: x.rule, p_bps: x.pBps, p_runs: x.pRuns, spread_bps: x.spreadBps, t0: x.t0, horizon_ts: x.horizonTs, gates_ran: x.gates.ran, gates_passed: x.gates.passed })),
     rules,
     features: cardFeatures(f2, set2),
     narrative: v2.grounded ? { summary: analyst.summary, claims } : null,
-    grounding: { first_pass: firstPass, final: v2.grounded, rejected: v2.grounded ? [] : feedbackOf(v2) },
+    // Only the chosen (passing) run's re-verification on fresh evidence can add rejections here.
+    grounding: { ...grounding0, final: v2.grounded, rejected: v2.grounded ? [] : feedbackOf(v2) },
   };
-  return { card, calls, abstentions, firstPassGrounded: firstPass, llmCalls, refreshed };
+  return { card, calls, abstentions, firstPassGrounded: firstPass, rounds, failedRuns, llmCalls, refreshed };
 }

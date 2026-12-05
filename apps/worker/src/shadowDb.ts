@@ -77,21 +77,33 @@ export class ShadowDb {
   }
 
   /** Running first-pass grounding tally (claim C2 reports the rate). */
-  countGrounding(firstPass: boolean): void {
+  /**
+   * C2 first-pass grounding: per analysis (round 1 had ≥ 2 passing runs) and per run (passing runs
+   * over runs that answered in round 1). Failed runs feed only these counters (D57).
+   */
+  countGrounding(firstPass: boolean, round1: { answered: number; passed: number } | undefined): void {
     const cur = this.meta("grounding");
-    const g = cur ? (JSON.parse(cur) as { analyses: number; first_pass_grounded: number }) : { analyses: 0, first_pass_grounded: 0 };
+    const g = { analyses: 0, first_pass_grounded: 0, runs: 0, runs_passed: 0, ...(cur ? (JSON.parse(cur) as Partial<Record<string, number>>) : {}) };
     g.analyses++;
     if (firstPass) g.first_pass_grounded++;
+    g.runs += round1?.answered ?? 0;
+    g.runs_passed += round1?.passed ?? 0;
     this.db.prepare(`INSERT INTO shadow_meta (k, v) VALUES ('grounding', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(JSON.stringify(g));
   }
 
-  insertCall(c: { pool: string; dex: string | null; ruleId: number; decidedAt: number; t0: number; horizonTs: number; pBps: number; gateBits: number; cardId: number }): boolean {
+  insertCall(c: { pool: string; dex: string | null; ruleId: number; decidedAt: number; t0: number; horizonTs: number; pBps: number; pRuns: readonly number[]; spreadBps: number; gateBits: number; cardId: number }): boolean {
     const r = this.db
       .prepare(
-        `INSERT OR IGNORE INTO shadow_calls (pool, dex, rule_id, decided_at, t0, horizon_ts, p_bps, gate_bits, lp_dex_listed, card_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+        `INSERT OR IGNORE INTO shadow_calls (pool, dex, rule_id, decided_at, t0, horizon_ts, p_bps, p_runs, spread_bps, gate_bits, lp_dex_listed, card_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
       )
-      .run(c.pool, c.dex, c.ruleId, c.decidedAt, c.t0, c.horizonTs, c.pBps, c.gateBits, c.cardId);
+      .run(c.pool, c.dex, c.ruleId, c.decidedAt, c.t0, c.horizonTs, c.pBps, JSON.stringify(c.pRuns), c.spreadBps, c.gateBits, c.cardId);
     return r.changes === 1;
+  }
+
+  logTick(t: { tick: number; startedMs: number; endedMs: number; orderSeed: number | null; analysed: number; calls: number }): void {
+    this.db
+      .prepare(`INSERT OR REPLACE INTO tick_log (tick, started_ms, ended_ms, order_seed, analysed, calls) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(t.tick, t.startedMs, t.endedMs, t.orderSeed, t.analysed, t.calls);
   }
 
   dueForResolution(nowSec: number, delaySecs: number, limit: number): ShadowCallRow[] {

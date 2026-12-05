@@ -129,6 +129,18 @@ const MIGRATIONS: readonly string[] = [
      k TEXT PRIMARY KEY,
      v TEXT NOT NULL
    );`,
+  // Analyst ensemble (D57): the passing runs' p per call and their spread (our own outputs), and
+  // one row per tick with its wall time and candidate-order seed (task timing for Actions).
+  `ALTER TABLE shadow_calls ADD COLUMN p_runs TEXT;
+   ALTER TABLE shadow_calls ADD COLUMN spread_bps INTEGER;
+   CREATE TABLE tick_log (
+     tick        INTEGER PRIMARY KEY,
+     started_ms  INTEGER NOT NULL,
+     ended_ms    INTEGER NOT NULL,
+     order_seed  INTEGER,
+     analysed    INTEGER NOT NULL,
+     calls       INTEGER NOT NULL
+   );`,
 ];
 
 /**

@@ -2,12 +2,12 @@
 // aggregates-only report → 24 h purge.
 import { afterEach, describe, expect, it } from "vitest";
 import pino from "pino";
-import type { ProviderRequest, Runtime } from "@tailcall/data";
+import { seededRng, type ProviderRequest, type Runtime } from "@tailcall/data";
 import { LlmClient, samplePools, SyntheticProvider, SyntheticStatus, type AnalystOutput, type SyntheticPool } from "@tailcall/agent";
 import { harness, seedKeyStatus, type Harness } from "../../../packages/data/test/helpers.js";
 import { fakeLlm } from "../../../packages/agent/test/fakeLlm.js";
-import { buildReport } from "../src/report.js";
-import { DEFAULT_SCOUT } from "../src/scout.js";
+import { buildReport, buildSpreadLedger } from "../src/report.js";
+import { DEFAULT_SCOUT, orderSeedOf, seededShuffle } from "../src/scout.js";
 import { ShadowDb } from "../src/shadowDb.js";
 import { shadowTick, type TickConfig } from "../src/tick.js";
 
@@ -99,7 +99,7 @@ describe("shadow runner (synthetic)", () => {
   it("scouts, calls both rules, resolves after horizon, reports aggregates only, purges at 24 h", async () => {
     const world: World = { pool: pool(), ohlcvStatus: 200, crashLow: 0.0001, lpPages: [[{ kind: "remove", usd: "100", dt: 600 }, { kind: "add", usd: "900", dt: 300 }, { kind: "add", usd: "5", dt: -60 }]] };
     const { rt, sdb, llm, t } = setup(world);
-    const deps = { rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once" as const };
+    const deps = { rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once" as const, seeded: seededRng };
 
     const s1 = await shadowTick(deps, cfg);
     expect(s1).toMatchObject({ listed: 1, prefiltered: 1, analysed: 1, calls: 2, errors: 0 });
@@ -126,8 +126,20 @@ describe("shadow runner (synthetic)", () => {
     expect(report.rules.find((r) => r.rule === "LP_HOLD_1H")).toMatchObject({ calls: 2, open: 1, resolved: 1, yes: 1, base_rate_yes: 1, void_rate: 0 });
     expect(report.rules.find((r) => r.rule === "NO_CRASH_1H")).toMatchObject({ resolved: 1, yes: 0, base_rate_yes: 0 });
     expect(report.lp_coverage).toEqual([{ dex: "synthetic-dex", pools_checked: 1, add_events: 2, remove_events: 1, both_seen: true }]);
-    expect(report.grounding).toMatchObject({ analyses: 2, first_pass_grounded: 2, first_pass_rate: 1 });
-    expect(report.llm.calls).toBe(6);
+    expect(report.grounding).toMatchObject({ analyses: 2, first_pass_grounded: 2, first_pass_rate: 1, runs: 6, runs_passed: 6, run_pass_rate: 1 });
+    // D57: each call stores the passing runs' p and their spread; the report aggregates the spread.
+    expect(h!.db.prepare(`SELECT p_runs, spread_bps FROM shadow_calls ORDER BY id LIMIT 1`).get()).toEqual({ p_runs: "[8000,8000,8000]", spread_bps: 0 });
+    expect(report.rules.find((r) => r.rule === "LP_HOLD_1H")?.spread_bps).toEqual({ calls: 2, mean: 0, median: 0, max: 0 });
+    // Every tick is timed.
+    expect(report.tick_wall_ms.ticks).toBe(3);
+    expect(report.tick_wall_ms.p95).not.toBeNull();
+    // The ledger/ spread record is our own output only: no pool, token or Coingecko value.
+    const ledger = buildSpreadLedger(h!.db, h!.clock.nowMs());
+    expect(ledger.calls).toHaveLength(4);
+    expect(ledger.calls[0]).toMatchObject({ rule: "LP_HOLD_1H", p_bps: 8000, p_runs: [8000, 8000, 8000], spread_bps: 0, status: "RESOLVED", outcome: 1 });
+    const ledgerText = JSON.stringify(ledger);
+    for (const secret of [world.pool.pool, world.pool.baseToken, world.pool.symbol, world.pool.reserveUsd, world.pool.dex]) expect(ledgerText).not.toContain(secret);
+    expect(report.llm.calls).toBe(10); // per analysis: planner 1 + analyst 3 + skeptic 1
     const text = JSON.stringify(report);
     for (const secret of [world.pool.pool, world.pool.baseToken, world.pool.symbol, world.pool.reserveUsd, "48.3k"]) expect(text).not.toContain(secret);
 
@@ -147,7 +159,7 @@ describe("shadow runner (synthetic)", () => {
   it("resolution failures retry, then become Unresolvable API after horizon + 6 h; 404 is GONE", async () => {
     const world: World = { pool: pool(), ohlcvStatus: 200, crashLow: null, lpPages: [] };
     const { rt, sdb, llm } = setup(world);
-    const deps = { rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once" as const };
+    const deps = { rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once" as const, seeded: seededRng };
     const noScout = { ...cfg, maxCandidates: 0, rules: ["NO_CRASH_1H"] as const };
     await shadowTick(deps, { ...cfg, rules: ["NO_CRASH_1H"] });
     const c = h!.db.prepare(`SELECT id, horizon_ts FROM shadow_calls`).get() as { id: number; horizon_ts: number };
@@ -160,7 +172,7 @@ describe("shadow runner (synthetic)", () => {
     expect(h!.db.prepare(`SELECT status, code FROM shadow_calls WHERE id = ?`).get(c.id)).toEqual({ status: "UNRESOLVABLE", code: "API" });
 
     // A second call whose pool is gone at resolution: GONE at the first attempt.
-    sdb.insertCall({ pool: "GonePool", dex: "d", ruleId: 2, decidedAt: 1, t0: 300, horizonTs: 3900, pBps: 5000, gateBits: 1, cardId: 0 });
+    sdb.insertCall({ pool: "GonePool", dex: "d", ruleId: 2, decidedAt: 1, t0: 300, horizonTs: 3900, pBps: 5000, pRuns: [5000, 5000], spreadBps: 0, gateBits: 1, cardId: 0 });
     world.ohlcvStatus = 404;
     await shadowTick(deps, noScout);
     expect(h!.db.prepare(`SELECT status, code FROM shadow_calls WHERE pool = 'GonePool'`).get()).toEqual({ status: "UNRESOLVABLE", code: "GONE" });
@@ -169,10 +181,27 @@ describe("shadow runner (synthetic)", () => {
   it("a shadow call moves only OPEN → final; a second finish throws", () => {
     const world: World = { pool: pool(), ohlcvStatus: 200, crashLow: null, lpPages: [] };
     const { sdb } = setup(world);
-    sdb.insertCall({ pool: "P", dex: "d", ruleId: 2, decidedAt: 1, t0: 300, horizonTs: 3900, pBps: 5000, gateBits: 1, cardId: 0 });
+    sdb.insertCall({ pool: "P", dex: "d", ruleId: 2, decidedAt: 1, t0: 300, horizonTs: 3900, pBps: 5000, pRuns: [5000, 5000], spreadBps: 0, gateBits: 1, cardId: 0 });
     const id = (h!.db.prepare(`SELECT id FROM shadow_calls`).get() as { id: number }).id;
     sdb.finish(id, 5000, { kind: "resolved", outcome: 1 });
     expect(() => sdb.finish(id, 5001, { kind: "unresolvable", code: "API" })).toThrow(/illegal/);
-    expect(sdb.insertCall({ pool: "P", dex: "d", ruleId: 2, decidedAt: 1, t0: 300, horizonTs: 3900, pBps: 5000, gateBits: 1, cardId: 0 })).toBe(false);
+    expect(sdb.insertCall({ pool: "P", dex: "d", ruleId: 2, decidedAt: 1, t0: 300, horizonTs: 3900, pBps: 5000, pRuns: [5000, 5000], spreadBps: 0, gateBits: 1, cardId: 0 })).toBe(false);
+  });
+
+  it("candidate order: seeded shuffle from the tick's start minute, not liquidity (addendum 2026-12-05)", () => {
+    // Same minute, same seed, same order; the order is a permutation of the input.
+    expect(orderSeedOf(Date.UTC(2026, 11, 7, 18, 0, 59))).toBe(orderSeedOf(Date.UTC(2026, 11, 7, 18, 0, 0)));
+    expect(orderSeedOf(Date.UTC(2026, 11, 7, 18, 1, 0))).toBe(orderSeedOf(Date.UTC(2026, 11, 7, 18, 0, 0)) + 1);
+    const xs = Array.from({ length: 10 }, (_, i) => `pool${i}`);
+    const seed = orderSeedOf(Date.UTC(2026, 11, 7, 18, 0, 0));
+    expect(seededShuffle(xs, seededRng(seed))).toEqual(seededShuffle(xs, seededRng(seed)));
+    expect([...seededShuffle(xs, seededRng(seed))].sort()).toEqual(xs);
+    expect(xs).toEqual(Array.from({ length: 10 }, (_, i) => `pool${i}`)); // input untouched
+    // Over 1,000 tick minutes, the first of 10 candidates (say the most liquid) leads about 10% of
+    // the time, not always.
+    let first = 0;
+    for (let m = 0; m < 1000; m++) if (seededShuffle(xs, seededRng(seed + m))[0] === "pool0") first++;
+    expect(first).toBeGreaterThan(60);
+    expect(first).toBeLessThan(140);
   });
 });

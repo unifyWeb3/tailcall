@@ -15,6 +15,21 @@ quotes are verbatim from the page.
 | 6.1 Caching and storage | "We do not encourage caching or storage of Data. However, if you must cache or store Data:- You should refresh the cache at least every 24 hours; Strong encryption and other security measures should be applied to stored Data;" and data must be deleted on a user's request or on termination | Raw payloads are cached gzip + AES-256-GCM encrypted for at most 24 hours, then purged. `pnpm purge --all` deletes everything on request |
 | 6.2 No derived copies | "Except as expressly permitted hereunder this API Terms, you are not allowed to duplicate, reproduce, copy, store, derive from or translate any Data, API Documentation, or any information expressed by the Data (including but not limited to hashed or transferred data)." | No raw payload, hash or Merkle root of Coingecko data is published anywhere until Coingecko says yes in writing |
 
+## Input from the Coingecko team
+
+Date: 2026-12-05. Source: forwarded by the human (the Coingecko team's wording as relayed; no
+written original is held in this repository).
+
+| # | Input | What it means for us |
+|---|---|---|
+| a | We may charge for products built on the API, but may not sell, sublicense or redistribute access to the API itself | Matches 4.1.6. The paid endpoint sells our own call and outcome only; it never passes a Coingecko field through and never proxies a request to Coingecko (`packages/core/src/paidApi.ts`, tested) |
+| b | The hackathon key is for this project only | One key, used only by this repository's worker; never shared, never in a client, never in git (secret scan) |
+| c | Show "Powered by CoinGecko" wherever the data appears | Every page, card and API response that carries a Coingecko-sourced value shows the attribution (`docs/ATTRIBUTION_AUDIT.md`; page check in `packages/core/src/attributionCheck.ts`, tested). The team writes "CoinGecko"; our string reads "Powered by Coingecko API" (the API Terms' spelling). The check matches either casing; which spelling to show is the team's call under (d) |
+| d | Anything grey is the team's call | Grey areas are listed in the README section "Data and terms" for the team to rule on. Until they rule, the stricter reading applies |
+
+This input does not answer the hash question below, so terms-safe mode stays as it is:
+`PUBLISH_EVIDENCE_HASHES=false` and the 24 h purge are unchanged.
+
 ## Terms-safe mode (in force)
 
 Until this file records a written yes from Coingecko:
