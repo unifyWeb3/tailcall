@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { deriveSubKeys } from "@tailcall/core";
 import { CoingeckoClient, createLogger, CreditLedger, EvidenceStore, loadEnv, openDb, realClock, realRng, writeFileAtomic } from "@tailcall/data";
-import { LlmClient, parseLlmConfig, runPipeline, samplePools, sanitizeUntrusted, SyntheticProvider, type SyntheticPool } from "../index.js";
+import { ensembleRunsFrom, LlmClient, parseLlmConfig, runPipeline, samplePools, sanitizeUntrusted, SyntheticProvider, type SyntheticPool } from "../index.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const env = loadEnv(root, process.env);
@@ -40,7 +40,7 @@ try {
       const client = new CoingeckoClient({ provider, store, credits, clock: realClock, rng: realRng, log: createLogger([apiKey], undefined, "warn"), rpm: 300, secrets: [apiKey], writeFile: writeFileAtomic });
       const r = await runPipeline({ pool: p.pool, baseToken: p.baseToken, dex: p.dex, source: "new_pools" }, {
         evidence: { client, store }, llm, llmMode: "json_schema", clock: realClock, rules: ["LP_HOLD_1H", "NO_CRASH_1H"], mode: "sample", dataLabel: "SYNTHETIC FIXTURE",
-        headroom: () => credits.headroom(), hasOpenCall: () => false, lpDexListed: () => null,
+        headroom: () => credits.headroom(), hasOpenCall: () => false, lpDexListed: () => null, analystRuns: ensembleRunsFrom(env),
       });
       const needles = [v.name.slice(0, 20), v.symbol];
       const row = { status: r.card.status, p: Object.fromEntries(r.card.rules.map((x) => [x.rule, x.p_bps])), first_pass: r.firstPassGrounded, prompts_contain_name: sent.some((t) => needles.some((n) => t.includes(n))) };

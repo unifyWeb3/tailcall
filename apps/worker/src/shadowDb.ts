@@ -26,6 +26,7 @@ export interface ShadowCallRow {
   readonly outcome: number | null;
   readonly code: string | null;
   readonly attempts: number;
+  readonly source: "shadow" | "dev";
 }
 
 export class ShadowDb {
@@ -36,6 +37,34 @@ export class ShadowDb {
   }
   setMetaOnce(k: string, v: string): void {
     this.db.prepare(`INSERT OR IGNORE INTO shadow_meta (k, v) VALUES (?, ?)`).run(k, v);
+  }
+
+  /** The shadow clock start: the explicit clock start if set, else the first tick ever. */
+  clockStartMs(): number | null {
+    const v = this.meta("clock_start_ms") ?? this.meta("started_at_ms");
+    return v === undefined ? null : Number(v);
+  }
+
+  /**
+   * Starts the shadow clock at `nowMs` (D62): reports count only rows from this time on. Cumulative
+   * counters without timestamps (C2 grounding, per-DEX LP counts) are saved under a dated key and
+   * reset, so nothing from before the clock start leaks into the report. Refuses while a worker's
+   * heartbeat is fresher than `liveMs`.
+   */
+  startClock(nowMs: number, liveMs = 30_000): { ok: true; previous: number | null } | { ok: false; reason: string } {
+    const hb = this.db.prepare(`SELECT at_ms, mode FROM heartbeat WHERE id = 1`).get() as { at_ms: number; mode: string } | undefined;
+    if (hb && nowMs - hb.at_ms < liveMs) return { ok: false, reason: `a worker (${hb.mode}) beat ${Math.round((nowMs - hb.at_ms) / 1000)} s ago; stop it first` };
+    const previous = this.clockStartMs();
+    const tx = this.db.transaction(() => {
+      const lp = this.db.prepare(`SELECT dex, pools_checked, add_events, remove_events FROM lp_dex_counts`).all();
+      const set = this.db.prepare(`INSERT INTO shadow_meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`);
+      set.run(`before_clock_${nowMs}`, JSON.stringify({ previous_clock_start_ms: previous, grounding: this.meta("grounding") ?? null, lp_dex_counts: lp }));
+      this.db.prepare(`DELETE FROM lp_dex_counts`).run();
+      this.db.prepare(`DELETE FROM shadow_meta WHERE k = 'grounding'`).run();
+      set.run("clock_start_ms", String(nowMs));
+    });
+    tx();
+    return { ok: true, previous };
   }
 
   heartbeat(nowMs: number, mode: string): number {

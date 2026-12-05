@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError } from "@tailcall/core";
 import { createLogger, loadDataConfig, loadEnv, openRuntime, realClock, seededRng, writeFileAtomic } from "@tailcall/data";
-import { LlmClient, parseLlmConfig, RULE_NAMES, type JsonMode } from "@tailcall/agent";
+import { ensembleRunsFrom, LlmClient, parseLlmConfig, RULE_NAMES, type JsonMode } from "@tailcall/agent";
 import { buildReport, buildSpreadLedger } from "./report.js";
 import { DEFAULT_SCOUT } from "./scout.js";
 import { ShadowDb } from "./shadowDb.js";
@@ -37,6 +37,16 @@ async function main(): Promise<number> {
       const report = buildReport(rt.db, realClock.nowMs());
       writeFileAtomic(join(cfg.dataDir, "shadow-report.json"), new TextEncoder().encode(`${JSON.stringify(report, null, 2)}\n`));
       console.log(JSON.stringify(report, null, 2));
+      return 0;
+    }
+    if (args.has("clock-start")) {
+      // Starts the shadow clock now (D62). Refuses while a worker is beating.
+      const r = sdb.startClock(realClock.nowMs());
+      if (!r.ok) {
+        console.error(`clock-start refused: ${r.reason}`);
+        return 2;
+      }
+      console.log(JSON.stringify({ clock_start: new Date(realClock.nowMs()).toISOString(), previous: r.previous === null ? null : new Date(r.previous).toISOString() }));
       return 0;
     }
     if (!args.has("--shadow")) {
@@ -68,6 +78,7 @@ async function main(): Promise<number> {
       rules: RULE_NAMES,
       scout: DEFAULT_SCOUT,
       llmMode: (env["LLM_JSON_MODE"] ?? "json_schema") as JsonMode,
+      analystRuns: ensembleRunsFrom(env),
     };
     if (!["json_schema", "json_object", "prompt_only"].includes(tickCfg.llmMode)) throw new ConfigError("LLM_JSON_MODE must be json_schema, json_object or prompt_only");
     const tickSecs = intEnv("WORKER_TICK_SECONDS", 300, 30, 3600);

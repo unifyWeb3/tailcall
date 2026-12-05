@@ -141,6 +141,9 @@ const MIGRATIONS: readonly string[] = [
      analysed    INTEGER NOT NULL,
      calls       INTEGER NOT NULL
    );`,
+  // Shadow bookkeeping (D62): calls made outside the shadow run proper (for example measurement
+  // ticks with an overridden model) are marked source = 'dev' and left out of every shadow report.
+  `ALTER TABLE shadow_calls ADD COLUMN source TEXT NOT NULL DEFAULT 'shadow';`,
 ];
 
 /**

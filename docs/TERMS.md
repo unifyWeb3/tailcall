@@ -24,7 +24,7 @@ written original is held in this repository).
 |---|---|---|
 | a | We may charge for products built on the API, but may not sell, sublicense or redistribute access to the API itself | Matches 4.1.6. The paid endpoint sells our own call and outcome only; it never passes a Coingecko field through and never proxies a request to Coingecko (`packages/core/src/paidApi.ts`, tested) |
 | b | The hackathon key is for this project only | One key, used only by this repository's worker; never shared, never in a client, never in git (secret scan) |
-| c | Show "Powered by CoinGecko" wherever the data appears | Every page, card and API response that carries a Coingecko-sourced value shows the attribution (`docs/ATTRIBUTION_AUDIT.md`; page check in `packages/core/src/attributionCheck.ts`, tested). The team writes "CoinGecko"; our string reads "Powered by Coingecko API" (the API Terms' spelling). The check matches either casing; which spelling to show is the team's call under (d) |
+| c | Show "Powered by CoinGecko" wherever the data appears | Every page, card and API response that carries a Coingecko-sourced value shows the attribution (`docs/ATTRIBUTION_AUDIT.md`; page check in `packages/core/src/attributionCheck.ts`, tested). Our strings use the brand spelling "Powered by CoinGecko" (decided 2026-12-05, D61); the checks also accept the API Terms' "Coingecko" |
 | d | Anything grey is the team's call | Grey areas are listed in the README section "Data and terms" for the team to rule on. Until they rule, the stricter reading applies |
 
 This input does not answer the hash question below, so terms-safe mode stays as it is:

@@ -8,6 +8,11 @@ import { fakeLlm, type Reply, type Role, type Seen } from "./fakeLlm.js";
 
 let h: Harness | undefined;
 afterEach(() => h?.cleanup());
+/** Ends the current harness inside a test that builds several (a call, so TS does not narrow h). */
+function reset(): void {
+  h?.cleanup();
+  h = undefined;
+}
 
 const goodAnalyst = (p: SyntheticPool): AnalystOutput => ({
   calls: [
@@ -26,7 +31,7 @@ const noVeto = { verdicts: [{ rule: "LP_HOLD_1H", veto: false, reason: "Evidence
 function setup(
   pool: SyntheticPool,
   handler: (role: Role, n: number, seen: Seen) => Reply,
-  opts: { overrides?: (req: ProviderRequest, n: number) => unknown; open?: boolean; llmDelayMs?: number } = {},
+  opts: { overrides?: (req: ProviderRequest, n: number) => unknown; open?: boolean; llmDelayMs?: number; runs?: number } = {},
 ): { deps: PipelineDeps; seen: Seen[]; requests: ProviderRequest[] } {
   let provider: SyntheticProvider | undefined;
   let n = 0;
@@ -53,6 +58,7 @@ function setup(
     headroom: () => hh.credits.headroom(),
     hasOpenCall: () => opts.open ?? false,
     lpDexListed: () => null,
+    ...(opts.runs !== undefined ? { analystRuns: opts.runs } : {}),
   };
   return { deps, seen, requests: provider?.requests ?? [] };
 }
@@ -81,7 +87,7 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
       expect(c.horizonTs - c.t0).toBe(3600);
     }
     expect(r.card.narrative?.claims).toHaveLength(3);
-    expect(r.card.attribution.map((a) => a.text)).toContain("Powered by Coingecko API");
+    expect(r.card.attribution.map((a) => a.text)).toContain("Powered by CoinGecko");
     // Base (3) + one extra; the model answered instantly, so no refresh: every request is on the allowlist.
     expect(r.refreshed).toBe(false);
     expect(requests).toHaveLength(4);
@@ -95,7 +101,7 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
       // Round 1: all three runs ungrounded; round 2 grounded.
       if (role === "analyst") return n < 3 ? { ...goodAnalyst(p), summary: "Reserve is $99k and rising." } : goodAnalyst(p);
       return noVeto;
-    });
+    }, { runs: 3 });
     const r = await runPipeline(cand(p), deps);
     expect(r.firstPassGrounded).toBe(false);
     expect(r.card.status).toBe("call");
@@ -106,7 +112,7 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
   it("still ungrounded after one regeneration: evidence-only card, no narrative, no call", async () => {
     const p = P();
     const bad = { ...goodAnalyst(p), claims: [{ ...goodAnalyst(p).claims[0]!, asserted_value: "50000" }, goodAnalyst(p).claims[1]!] };
-    const { deps, seen } = setup(p, (role) => (role === "planner" ? { requests: [] } : role === "analyst" ? bad : noVeto));
+    const { deps, seen } = setup(p, (role) => (role === "planner" ? { requests: [] } : role === "analyst" ? bad : noVeto), { runs: 3 });
     const r = await runPipeline(cand(p), deps);
     expect(r.card.status).toBe("evidence_only");
     expect(r.card.narrative).toBeNull();
@@ -139,7 +145,7 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
         if (role === "planner") return { requests: [] };
         if (role === "skeptic") return noVeto;
         return n === 0 ? passing(p, 8000, 9000, "alpha") : n === 1 ? failing(p, extreme, extreme) : passing(p, 8400, 9200, "bravo");
-      });
+      }, { runs: 3 });
       const r = await runPipeline(cand(p), deps);
       h?.cleanup();
       h = undefined;
@@ -175,7 +181,7 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
       if (role === "planner") return { requests: [] };
       if (role === "skeptic") return noVeto;
       return n % 3 === 0 ? passing(p, 8000, 9000, "alpha") : failing(p, 9900, 9900);
-    });
+    }, { runs: 3 });
     const r = await runPipeline(cand(p), deps);
     expect(seen.filter((s) => s.role === "analyst")).toHaveLength(6);
     expect(seen.some((s) => s.role === "skeptic")).toBe(false);
@@ -197,7 +203,7 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
       if (role === "planner") return { requests: [] };
       if (role === "skeptic") return noVeto;
       return n === 2 ? failing(p, 9900, 9900) : passing(p, 8000, 9000, "alpha");
-    });
+    }, { runs: 3 });
     const r = await runPipeline(cand(p), deps);
     expect(r.card.status).toBe("call");
     const card = JSON.stringify(r.card);
@@ -216,7 +222,7 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
       if (role === "skeptic") return noVeto;
       if (n === 0) return { httpStatus: 500, text: "x" };
       return { ...goodAnalyst(p), calls: [{ rule: "LP_HOLD_1H", p_bps: n === 1 ? 7000 : 8001 }, { rule: "NO_CRASH_1H", p_bps: 9000 }] };
-    });
+    }, { runs: 3 });
     const r = await runPipeline(cand(p), deps);
     expect(r.calls.find((c) => c.rule === "LP_HOLD_1H")).toMatchObject({ pBps: 7501, pRuns: [7000, 8001], spreadBps: 1001 });
   });
@@ -235,6 +241,43 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
       const showsData = r.card.features.length > 0 || r.card.narrative !== null;
       expect(showsData, sc.name).toBe(true);
       expect(r.card.attribution.some((a) => /powered by coingecko/i.test(a.text) && a.href.startsWith("https://www.coingecko.com/")), sc.name).toBe(true);
+    }
+  });
+
+  it("D60 default, one run: it must pass the verifier; one retry; two failures fail the grounding gate", async () => {
+    // (a) passes at once: one analyst call, p_runs of one, spread 0.
+    {
+      const p = P();
+      const { deps, seen } = setup(p, (role) => (role === "planner" ? { requests: [] } : role === "analyst" ? passing(p, 8300, 9000, "alpha") : noVeto));
+      const r = await runPipeline(cand(p), deps);
+      expect(seen.filter((s) => s.role === "analyst")).toHaveLength(1);
+      expect(r.calls.find((c) => c.rule === "LP_HOLD_1H")).toMatchObject({ pBps: 8300, pRuns: [8300], spreadBps: 0 });
+      expect(r.rounds).toEqual([{ round: 1, answered: 1, passed: 1 }]);
+      expect(r.firstPassGrounded).toBe(true);
+      reset();
+    }
+    // (b) fails, then the retry passes: a call; the failure counts only toward the first-pass rate.
+    {
+      const p = P();
+      const { deps, seen } = setup(p, (role, n) => (role === "planner" ? { requests: [] } : role === "analyst" ? (n === 0 ? failing(p, 9900, 9900) : passing(p, 8300, 9000, "alpha")) : noVeto));
+      const r = await runPipeline(cand(p), deps);
+      expect(seen.filter((s) => s.role === "analyst")).toHaveLength(2);
+      expect(r.card.status).toBe("call");
+      expect(r.calls.find((c) => c.rule === "LP_HOLD_1H")).toMatchObject({ pBps: 8300, pRuns: [8300] });
+      expect(r.firstPassGrounded).toBe(false);
+      expect(JSON.stringify(r.card)).not.toContain("Zebramarker");
+      reset();
+    }
+    // (c) fails twice: grounding gate fails, no call, no skeptic.
+    {
+      const p = P();
+      const { deps, seen } = setup(p, (role) => (role === "planner" ? { requests: [] } : role === "analyst" ? failing(p, 9900, 9900) : noVeto));
+      const r = await runPipeline(cand(p), deps);
+      expect(seen.filter((s) => s.role === "analyst")).toHaveLength(2);
+      expect(seen.some((s) => s.role === "skeptic")).toBe(false);
+      expect(r.calls).toHaveLength(0);
+      expect(r.card.status).toBe("evidence_only");
+      expect(r.card.grounding.rounds).toEqual([{ round: 1, answered: 1, passed: 0 }, { round: 2, answered: 1, passed: 0 }]);
     }
   });
 

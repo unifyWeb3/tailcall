@@ -10,7 +10,7 @@ import { fetchAll, oldestFetchMs, type EvidenceDeps, type EvidenceItem, type Evi
 import { featurize, scalarAt, type Feature } from "./featurizer.js";
 import { evaluateGates, universeFailures, type GateResult } from "./gates.js";
 import type { JsonMode, LlmClient } from "./llm.js";
-import { ANALYST_RUNS, combineRuns, MIN_PASSING_RUNS, type AnalystRun, type RuleEnsemble } from "./ensemble.js";
+import { combineRuns, DEFAULT_ENSEMBLE_RUNS, minPassingRuns, type AnalystRun, type RuleEnsemble } from "./ensemble.js";
 import { analystSchema, plannerSchema, skepticSchema, type AnalystOutput, type RuleName, type SkepticOutput } from "./llmSchemas.js";
 import { analystPrompt, plannerPrompt, PROMPT_VERSION, skepticPrompt } from "./prompts.js";
 import { runStep } from "./steps.js";
@@ -49,6 +49,8 @@ export interface PipelineDeps {
   readonly clock: Clock;
   readonly rules: readonly RuleName[];
   readonly mode: Card["mode"];
+  /** Parallel analyst runs per round (ENSEMBLE_RUNS; default 1, D60). */
+  readonly analystRuns?: number;
   readonly dataLabel: Card["data_label"];
   headroom(): number | undefined;
   hasOpenCall(pool: string, rule: RuleName): boolean;
@@ -63,7 +65,7 @@ export interface PipelineResult {
   readonly refreshed?: boolean;
   readonly calls: readonly CallDecision[];
   readonly abstentions: readonly Abstention[];
-  /** Round 1 had at least MIN_PASSING_RUNS passing runs; null when no analyst run answered. */
+  /** Round 1 had a passing majority; null when no analyst run answered. */
   readonly firstPassGrounded: boolean | null;
   /** Per analyst round: runs that answered and runs that passed verification (C2 first-pass rate). */
   readonly rounds: readonly GroundingRound[];
@@ -193,9 +195,10 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
   for (const [k, v] of await fetchAll(deps.evidence, extras, target, signal)) set1.set(k, v);
   const f1 = featurize(set1, nowSec(), c.pool);
 
-  // 4. Analyst ensemble (D57): ANALYST_RUNS parallel runs on the same prompt. Only runs that pass
-  //    the verifier count; at least MIN_PASSING_RUNS must pass, else one retry round with the
+  // 4. Analyst (D57, D60): `runs` parallel runs on the same prompt (default 1). Only runs that pass
+  //    the verifier count; a majority must pass (1 of 1, 2 of 3), else one retry round with the
   //    failures fed back, then the grounding gate fails. Rounds are not pooled.
+  const runs = deps.analystRuns ?? DEFAULT_ENSEMBLE_RUNS;
   let feedback: readonly string[] = [];
   const rounds: GroundingRound[] = [];
   const failedRuns: FailedRun[] = [];
@@ -203,25 +206,25 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
   let perRule: readonly RuleEnsemble[] = [];
   for (let round = 1; round <= 2; round++) {
     const prompt = analystPrompt(f1, openRules, feedback);
-    const results = await Promise.all(Array.from({ length: ANALYST_RUNS }, () => runStep(llm, deps.llmMode, "analyst", prompt, analystSchema, ANALYST_MAX_TOKENS, signal)));
+    const results = await Promise.all(Array.from({ length: runs }, () => runStep(llm, deps.llmMode, "analyst", prompt, analystSchema, ANALYST_MAX_TOKENS, signal)));
     llmCalls += results.length;
-    const runs: AnalystRun[] = [];
+    const answers: AnalystRun[] = [];
     let answered = 0;
     for (const r of results) {
       if (r.ok) {
         answered++;
         const run = { value: r.value, verification: verifyAll(r.value.claims, r.value.summary, set1, f1) };
-        runs.push(run);
+        answers.push(run);
         if (!run.verification.grounded) failedRuns.push({ round, reasons: feedbackOf(run.verification) });
       } else if (!isTransport(r.error)) {
         answered++;
         failedRuns.push({ round, reasons: [`your answer was not valid: ${r.error}`] });
       }
     }
-    const combined = combineRuns(runs, openRules);
+    const combined = combineRuns(answers, openRules, runs);
     rounds.push({ round, passed: combined.passing, answered });
     if (combined.ok) {
-      chosenRun = runs[combined.chosen];
+      chosenRun = answers[combined.chosen];
       perRule = combined.perRule;
       break;
     }
@@ -230,14 +233,14 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     feedback = thisRound[0]?.reasons ?? ["give a p_bps for every rule"];
     if (answered === 0) break;
   }
-  const firstPass: boolean | null = rounds[0] && rounds[0].answered > 0 ? rounds[0].passed >= MIN_PASSING_RUNS : null;
+  const firstPass: boolean | null = rounds[0] && rounds[0].answered > 0 ? rounds[0].passed >= minPassingRuns(runs) : null;
   const grounding0 = { first_pass: firstPass, rounds, rejected: [] as string[] };
   const evidenceOnly = (reason: string): PipelineResult => {
     const res = abstain("grounding", reason, set1, f1);
     return { ...res, card: { ...res.card, status: "evidence_only", grounding: { ...grounding0, final: false } }, firstPassGrounded: firstPass, rounds, failedRuns };
   };
   if (rounds.every((r) => r.answered === 0)) return evidenceOnly("analyst returned no valid answer");
-  if (!chosenRun) return evidenceOnly(`fewer than ${MIN_PASSING_RUNS} of ${ANALYST_RUNS} analyst runs passed verification, after one retry`);
+  if (!chosenRun) return evidenceOnly(`fewer than ${minPassingRuns(runs)} of ${runs} analyst runs passed verification, after one retry`);
   const verification = chosenRun.verification;
   // What is published and what the skeptic sees: the chosen passing run's claims and summary,
   // with the sealed p (median of the passing runs) per rule.

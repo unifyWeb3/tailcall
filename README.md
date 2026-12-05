@@ -1,8 +1,8 @@
 # Tailcall
 
-Powered by Coingecko API (https://www.coingecko.com/en/api/). On-chain data provided by
+Powered by CoinGecko (https://www.coingecko.com/en/api/). On-chain data provided by
 GeckoTerminal (https://www.geckoterminal.com). Tailcall is an independent project, not affiliated
-with or endorsed by Coingecko.
+with or endorsed by CoinGecko.
 
 Work in progress. This README so far holds only the data and terms section; the rest comes at M7.
 
@@ -34,7 +34,7 @@ Nothing in `data/` is committed to git.
 ### What we show
 
 - Cards, and later the UI (M5/M6), show Coingecko values only as displayed values next to
-  "Powered by Coingecko". The evidence drawer shows a value only while the 24 h cache holds it;
+  "Powered by CoinGecko". The evidence drawer shows a value only while the 24 h cache holds it;
   afterwards it says the evidence expired under the terms.
 - Token names and symbols are shown as plain text after stripping control characters, and are
   never sent to a model.
@@ -61,7 +61,5 @@ Nothing in `data/` is committed to git.
    public. No Coingecko value is published with them.
 4. **Aggregates.** Outcome base rates and per-DEX add/remove event counts are published in the
    docs as counts.
-5. **Spelling of the attribution.** The team wrote "Powered by CoinGecko"; our string follows the
-   API Terms: "Powered by Coingecko API".
 
 Until the team rules, the stricter reading applies.

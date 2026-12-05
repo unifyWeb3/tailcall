@@ -24,11 +24,13 @@ describe("page attribution check", () => {
   it("passes a page with Coingecko fields and a visible attribution, and a page with no such fields", () => {
     expect(attributionProblems(page(FIELD + ATTR))).toEqual([]);
     expect(attributionProblems(page("<p>Our call: p = 82%</p>"))).toEqual([]);
+    // The API Terms' spelling is still accepted.
+    expect(attributionProblems(page(`${FIELD}<footer data-attribution="coingecko"><a href="https://www.coingecko.com/en/api/">Powered by Coingecko API</a></footer>`))).toEqual([]);
     expect(attributionProblems(page(`${FIELD}<footer data-attribution="coingecko" style="font-size: 12px">Powered by CoinGecko <a href="https://www.coingecko.com/en/api/">API</a></footer>`))).toEqual([]);
   });
 
   it("fails a page that renders a Coingecko-sourced field without attribution", () => {
-    expect(attributionProblems(page(FIELD))).toEqual(['page renders 1 Coingecko-sourced field(s) without a visible "Powered by Coingecko" attribution']);
+    expect(attributionProblems(page(FIELD))).toEqual(['page renders 1 Coingecko-sourced field(s) without a visible "Powered by CoinGecko" attribution']);
     expect(attributionProblems(page(FIELD + FIELD + "<footer>Tailcall</footer>"))[0]).toContain("2 Coingecko-sourced field(s)");
   });
 
@@ -86,6 +88,13 @@ describe("paid API: our own call and outcome only", () => {
     expect(paidCallBody(call, "preview")).not.toHaveProperty("p_bps");
     expect(paidCallBody(call, "full")).toMatchObject({ p_bps: 8200, gates_passed: 511 });
     expect(() => assertOwnFieldsOnly({ ...paidCallBody(call, "full"), reserve_in_usd: "1" })).toThrow(/reserve_in_usd/);
+  });
+
+  it("our strings use the brand spelling: Powered by CoinGecko", () => {
+    expect(API_ATTRIBUTION.text).toBe("Powered by CoinGecko");
+    expect(paidCallHeaders()[ATTRIBUTION_HEADER]).toContain("Powered by CoinGecko");
+    expect(paidCallBody(call, "preview").notice).toContain("CoinGecko");
+    expect(paidCallBody(call, "preview").notice).not.toContain("Coingecko");
   });
 
   it("every response carries the attribution field and header", () => {

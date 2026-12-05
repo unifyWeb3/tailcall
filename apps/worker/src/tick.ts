@@ -16,6 +16,8 @@ export interface TickConfig {
   readonly rules: readonly RuleName[];
   readonly scout: ScoutConfig;
   readonly llmMode: JsonMode;
+  /** Parallel analyst runs per round (ENSEMBLE_RUNS, default 1; D60). */
+  readonly analystRuns?: number;
 }
 
 export interface TickDeps {
@@ -93,6 +95,7 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
           headroom: () => rt.credits.headroom(),
           hasOpenCall: (pool, rule) => sdb.hasOpenCall(pool, RULES[rule]),
           lpDexListed: () => null,
+          ...(cfg.analystRuns !== undefined ? { analystRuns: cfg.analystRuns } : {}),
           ...(signal ? { signal } : {}),
         });
         analysed++;

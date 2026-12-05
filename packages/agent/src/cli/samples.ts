@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes } from "node:crypto";
 import { deriveSubKeys } from "@tailcall/core";
 import { CoingeckoClient, createLogger, CreditLedger, EvidenceStore, loadEnv, openDb, realClock, realRng, writeFileAtomic } from "@tailcall/data";
-import { LlmClient, parseLlmConfig, runPipeline, samplePools, SyntheticProvider, type PipelineResult, type SyntheticPool } from "../index.js";
+import { ensembleRunsFrom, LlmClient, parseLlmConfig, runPipeline, samplePools, SyntheticProvider, type PipelineResult, type SyntheticPool } from "../index.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const env = loadEnv(root, process.env);
@@ -42,6 +42,7 @@ async function run(p: SyntheticPool): Promise<PipelineResult> {
     headroom: () => credits.headroom(),
     hasOpenCall: () => false,
     lpDexListed: () => null,
+    analystRuns: ensembleRunsFrom(env),
   });
 }
 

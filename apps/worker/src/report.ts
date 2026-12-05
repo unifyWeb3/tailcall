@@ -55,6 +55,13 @@ export interface ShadowReport {
 
 const r4 = (x: number): number => Math.round(x * 10_000) / 10_000;
 
+/** The shadow clock start (D62): `clock_start_ms` if set, else the first tick. */
+function clockStart(db: Db): number | null {
+  const get = (k: string): string | undefined => (db.prepare(`SELECT v FROM shadow_meta WHERE k = ?`).get(k) as { v: string } | undefined)?.v;
+  const v = get("clock_start_ms") ?? get("started_at_ms");
+  return v === undefined ? null : Number(v);
+}
+
 /** Nearest-rank quantile of an ascending array. */
 export function quantile(sorted: readonly number[], q: number): number | null {
   if (sorted.length === 0) return null;
@@ -67,8 +74,8 @@ export function quantile(sorted: readonly number[], q: number): number | null {
  */
 export function buildSpreadLedger(db: Db, nowMs: number): { v: 1; generated_at: string; note: string; calls: unknown[] } {
   const rows = db
-    .prepare(`SELECT id, rule_id, decided_at, t0, p_bps, p_runs, spread_bps, status, outcome, code FROM shadow_calls WHERE p_runs IS NOT NULL ORDER BY id`)
-    .all() as { id: number; rule_id: number; decided_at: number; t0: number; p_bps: number; p_runs: string; spread_bps: number; status: string; outcome: number | null; code: string | null }[];
+    .prepare(`SELECT id, rule_id, decided_at, t0, p_bps, p_runs, spread_bps, status, outcome, code FROM shadow_calls WHERE p_runs IS NOT NULL AND source = 'shadow' AND decided_at * 1000 >= ? ORDER BY id`)
+    .all(clockStart(db) ?? 0) as { id: number; rule_id: number; decided_at: number; t0: number; p_bps: number; p_runs: string; spread_bps: number; status: string; outcome: number | null; code: string | null }[];
   return {
     v: 1,
     generated_at: new Date(nowMs).toISOString(),
@@ -89,14 +96,16 @@ export function buildSpreadLedger(db: Db, nowMs: number): { v: 1; generated_at: 
 }
 
 export function buildReport(db: Db, nowMs: number): ShadowReport {
-  const started = (db.prepare(`SELECT v FROM shadow_meta WHERE k = 'started_at_ms'`).get() as { v: string } | undefined)?.v;
-  const startedMs = started === undefined ? null : Number(started);
+  // Everything below counts only the shadow run proper (D62): rows from the shadow clock start on,
+  // and calls with source = 'shadow' (not 'dev').
+  const startedMs = clockStart(db);
+  const since = startedMs ?? 0;
   const hb = db.prepare(`SELECT at_ms, tick FROM heartbeat WHERE id = 1`).get() as { at_ms: number; tick: number } | undefined;
 
   const rules: RuleAgg[] = [];
   for (const id of [1, 2]) {
     if (!isRuleId(id)) continue;
-    const rows = db.prepare(`SELECT status, outcome, code, p_bps, spread_bps FROM shadow_calls WHERE rule_id = ?`).all(id) as { status: string; outcome: number | null; code: string | null; p_bps: number; spread_bps: number | null }[];
+    const rows = db.prepare(`SELECT status, outcome, code, p_bps, spread_bps FROM shadow_calls WHERE rule_id = ? AND source = 'shadow' AND decided_at * 1000 >= ?`).all(id, since) as { status: string; outcome: number | null; code: string | null; p_bps: number; spread_bps: number | null }[];
     const spreads = rows.map((r) => r.spread_bps).filter((x): x is number => x !== null).sort((a, b) => a - b);
     const resolved = rows.filter((r) => r.status === "RESOLVED");
     const yes = resolved.filter((r) => r.outcome === 1).length;
@@ -133,21 +142,21 @@ export function buildReport(db: Db, nowMs: number): ShadowReport {
   }));
 
   const byStatus: Record<string, number> = {};
-  for (const r of db.prepare(`SELECT COALESCE(status, '?') AS s, COUNT(*) AS n FROM cards GROUP BY s`).all() as { s: string; n: number }[]) byStatus[r.s] = r.n;
-  const cardsTotal = (db.prepare(`SELECT COUNT(*) AS n FROM cards`).get() as { n: number }).n;
+  for (const r of db.prepare(`SELECT COALESCE(status, '?') AS s, COUNT(*) AS n FROM cards WHERE created_at_ms >= ? GROUP BY s`).all(since) as { s: string; n: number }[]) byStatus[r.s] = r.n;
+  const cardsTotal = (db.prepare(`SELECT COUNT(*) AS n FROM cards WHERE created_at_ms >= ?`).get(since) as { n: number }).n;
 
   const stages: Record<string, number> = {};
-  for (const r of db.prepare(`SELECT stage, COUNT(*) AS n FROM abstentions GROUP BY stage`).all() as { stage: string; n: number }[]) stages[r.stage] = r.n;
-  const gateFails = (db.prepare(`SELECT reason, COUNT(*) AS n FROM abstentions WHERE stage LIKE 'gate:%' OR stage = 'universe' GROUP BY reason ORDER BY n DESC LIMIT 12`).all() as { reason: string; n: number }[]).map((r) => ({ reason: r.reason, count: r.n }));
+  for (const r of db.prepare(`SELECT stage, COUNT(*) AS n FROM abstentions WHERE at_ms >= ? GROUP BY stage`).all(since) as { stage: string; n: number }[]) stages[r.stage] = r.n;
+  const gateFails = (db.prepare(`SELECT reason, COUNT(*) AS n FROM abstentions WHERE at_ms >= ? AND (stage LIKE 'gate:%' OR stage = 'universe') GROUP BY reason ORDER BY n DESC LIMIT 12`).all(since) as { reason: string; n: number }[]).map((r) => ({ reason: r.reason, count: r.n }));
 
-  const llmRows = db.prepare(`SELECT purpose, error, latency_ms FROM llm_log`).all() as { purpose: string; error: string | null; latency_ms: number }[];
+  const llmRows = db.prepare(`SELECT purpose, error, latency_ms FROM llm_log WHERE at_ms >= ?`).all(since) as { purpose: string; error: string | null; latency_ms: number }[];
   const lat = llmRows.filter((r) => r.error === null).map((r) => r.latency_ms).sort((a, b) => a - b);
   const byPurpose: Record<string, number> = {};
   for (const r of llmRows) byPurpose[r.purpose] = (byPurpose[r.purpose] ?? 0) + 1;
 
   const g = db.prepare(`SELECT v FROM shadow_meta WHERE k = 'grounding'`).get() as { v: string } | undefined;
   const grounding = { analyses: 0, first_pass_grounded: 0, runs: 0, runs_passed: 0, ...(g ? (JSON.parse(g.v) as Partial<Record<string, number>>) : {}) };
-  const walls = (db.prepare(`SELECT ended_ms - started_ms AS ms FROM tick_log ORDER BY ms`).all() as { ms: number }[]).map((r) => r.ms);
+  const walls = (db.prepare(`SELECT ended_ms - started_ms AS ms FROM tick_log WHERE started_ms >= ? ORDER BY ms`).all(since) as { ms: number }[]).map((r) => r.ms);
 
   const credits = startedMs === null ? 0 : (db.prepare(`SELECT COALESCE(SUM(credits), 0) AS n FROM credit_log WHERE at_ms >= ?`).get(startedMs) as { n: number }).n;
   const key = db.prepare(`SELECT remaining, monthly_credit FROM key_status WHERE id = 1`).get() as { remaining: number; monthly_credit: number } | undefined;

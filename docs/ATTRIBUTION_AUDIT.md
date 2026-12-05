@@ -7,7 +7,7 @@ and in section 16 step 6, and record the result with the date.
 
 Rule: a surface that shows any Coingecko-sourced value (a market value, a feature, a claim built
 on one, a token name or symbol relayed by Coingecko, an outcome resolved from Coingecko data) shows
-"Powered by Coingecko" with a link to https://www.coingecko.com/en/api/, legible, font size at
+"Powered by CoinGecko" with a link to https://www.coingecko.com/en/api/, legible, font size at
 least 10 px, and with no suggestion of endorsement.
 
 | Surface | Milestone | Shows Coingecko-sourced values | Requirement | Enforced by | Status 2026-12-05 |
@@ -21,11 +21,11 @@ least 10 px, and with no suggestion of endorsement.
 | Paid API `GET /api/v1/calls/:id` (preview and full) | M6 | outcome only (resolved from Coingecko data); never a Coingecko field | `attribution` + `notice` fields and the `X-Data-Attribution` header | `paidCallBody` / `paidCallHeaders` (`packages/core/src/paidApi.ts`); tests in `packages/core/test/terms.test.ts` | contract tested; endpoint not built |
 | Free API `/api/calls`, `/api/ledger`, `/api/ops` | M6 | outcomes, aggregates | attribution field and header on every response | same helpers; API tests must call `assertOwnFieldsOnly` and check the header | not built |
 | 402 payment-required response | M6 | no | header (every response) | API test | not built |
-| README top | M7 | yes (describes results built on Coingecko data) | "Powered by Coingecko" line with link in the first screen | manual check at M7 | README has only the "Data and terms" section so far |
+| README top | M7 | yes (describes results built on Coingecko data) | "Powered by CoinGecko" line with link in the first screen | manual check at M7 | line present; rest of README at M7 |
 | README results section | M7 | yes (outcome base rates, Brier) | attribution line beside the numbers | manual check at M7 | not written |
 | Demo video | M7 | yes (UI pages on screen) | attribution visible in every shot that shows data, and in the end card | manual frame check at M7 | not recorded |
-| Submission text | M7 | yes | "Powered by Coingecko" with link; no implied endorsement | manual check against the submission form at M7 | not written |
+| Submission text | M7 | yes | "Powered by CoinGecko" with link; no implied endorsement | manual check against the submission form at M7 | not written |
 | `worker report` / `docs/PROGRESS.md` shadow aggregates | M2 | outcome base rates from Coingecko data | attribution line in PROGRESS where the numbers appear | manual | to add at M7 with the README numbers |
 
-Open question for the team (TERMS input d): the team writes "CoinGecko"; our string is
-"Powered by Coingecko API", the API Terms' spelling. The checks accept either casing.
+Spelling: every string we show is "Powered by CoinGecko" (brand spelling, the team's input c;
+D61). The checks also accept the API Terms' spelling "Coingecko".

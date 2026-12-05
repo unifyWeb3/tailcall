@@ -37,7 +37,7 @@ const FULL_FIELDS = [...PREVIEW_FIELDS, "p_bps", "gates_ran", "gates_passed"] as
 export const PAID_API_FIELDS: readonly string[] = [...FULL_FIELDS, "attribution", "notice"];
 
 export const ATTRIBUTION_HEADER = "X-Data-Attribution";
-export const ATTRIBUTION_HEADER_VALUE = "Powered by Coingecko API; on-chain data provided by GeckoTerminal";
+export const ATTRIBUTION_HEADER_VALUE = "Powered by CoinGecko; on-chain data provided by GeckoTerminal";
 
 export type PaidView = "preview" | "full";
 

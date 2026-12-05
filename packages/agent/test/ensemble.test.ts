@@ -2,7 +2,7 @@
 // decide the sealed p.
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { combineRuns, MIN_PASSING_RUNS, medianBps, type AnalystOutput, type AnalystRun, type RuleName } from "../src/index.js";
+import { combineRuns, DEFAULT_ENSEMBLE_RUNS, ensembleRunsFrom, minPassingRuns, medianBps, type AnalystOutput, type AnalystRun, type RuleName } from "../src/index.js";
 
 const RULES: RuleName[] = ["LP_HOLD_1H", "NO_CRASH_1H"];
 const runOf = (grounded: boolean, lp: number, nc: number): AnalystRun => ({
@@ -26,7 +26,7 @@ describe("analyst ensemble (D57)", () => {
         const passing = spec.filter((r) => r.grounded);
         const c = combineRuns(runs, RULES);
         expect(c.passing).toBe(passing.length);
-        if (passing.length < MIN_PASSING_RUNS) {
+        if (passing.length < minPassingRuns(3)) {
           expect(c.ok).toBe(false);
           expect(c.perRule).toEqual([]);
           expect(c.chosen).toBe(-1);
@@ -50,5 +50,19 @@ describe("analyst ensemble (D57)", () => {
       }),
       { numRuns: 500, seed: 20261205 },
     );
+  });
+
+  it("ENSEMBLE_RUNS: default 1, majority rule, malformed values refused", () => {
+    expect(DEFAULT_ENSEMBLE_RUNS).toBe(1);
+    expect(ensembleRunsFrom({})).toBe(1);
+    expect(ensembleRunsFrom({ ENSEMBLE_RUNS: "3" })).toBe(3);
+    for (const bad of ["0", "6", "2.5", "three", "-1"]) expect(() => ensembleRunsFrom({ ENSEMBLE_RUNS: bad })).toThrow(/ENSEMBLE_RUNS/);
+    expect([1, 2, 3, 4, 5].map(minPassingRuns)).toEqual([1, 2, 2, 3, 3]);
+    // One run: it alone decides; a failed single run gives no p.
+    expect(combineRuns([runOf(true, 8300, 9000)], RULES).perRule.map((e) => e.pBps)).toEqual([8300, 9000]);
+    expect(combineRuns([runOf(false, 8300, 9000)], RULES).ok).toBe(false);
+    // Three asked, one lost to transport, two passing: still a majority of the three.
+    expect(combineRuns([runOf(true, 7000, 9000), runOf(true, 8001, 9000)], RULES, 3)).toMatchObject({ ok: true, passing: 2 });
+    expect(combineRuns([runOf(true, 7000, 9000)], RULES, 3).ok).toBe(false);
   });
 });

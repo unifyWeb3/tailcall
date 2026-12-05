@@ -7,6 +7,7 @@ import { ATTRIBUTION_MIN_FONT_PX } from "./attribution.js";
 
 const SOURCE_MARK = /\bdata-source\s*=\s*["']coingecko["']/gi;
 const ATTRIBUTION_ELEMENT = /<([a-z][\w-]*)\b([^>]*\bdata-attribution\s*=\s*["']coingecko["'][^>]*)>([\s\S]*?)<\/\1\s*>/gi;
+// Case-insensitive: "CoinGecko" (brand, used in our strings) and "Coingecko" (API Terms) both pass.
 const PHRASE = /powered by coingecko/i;
 
 const textOf = (html: string): string => html.replace(/<[^>]*>/g, " ").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
@@ -39,7 +40,7 @@ export function attributionProblems(html: string): string[] {
       return false;
     }
     if (!PHRASE.test(textOf(inner))) {
-      problems.push('attribution element does not say "Powered by Coingecko"');
+      problems.push('attribution element does not say "Powered by CoinGecko"');
       return false;
     }
     if (!/href\s*=\s*["']https:\/\/(www\.)?coingecko\.com\//i.test(inner)) {
@@ -53,6 +54,6 @@ export function attributionProblems(html: string): string[] {
     }
     return true;
   });
-  if (visible.length === 0) problems.unshift(`page renders ${fields} Coingecko-sourced field(s) without a visible "Powered by Coingecko" attribution`);
+  if (visible.length === 0) problems.unshift(`page renders ${fields} Coingecko-sourced field(s) without a visible "Powered by CoinGecko" attribution`);
   return visible.length ? [] : problems;
 }

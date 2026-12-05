@@ -2,7 +2,7 @@
 // aggregates-only report → 24 h purge.
 import { afterEach, describe, expect, it } from "vitest";
 import pino from "pino";
-import { seededRng, type ProviderRequest, type Runtime } from "@tailcall/data";
+import { createLogger, seededRng, type ProviderRequest, type Runtime } from "@tailcall/data";
 import { LlmClient, samplePools, SyntheticProvider, SyntheticStatus, type AnalystOutput, type SyntheticPool } from "@tailcall/agent";
 import { harness, seedKeyStatus, type Harness } from "../../../packages/data/test/helpers.js";
 import { fakeLlm } from "../../../packages/agent/test/fakeLlm.js";
@@ -126,9 +126,9 @@ describe("shadow runner (synthetic)", () => {
     expect(report.rules.find((r) => r.rule === "LP_HOLD_1H")).toMatchObject({ calls: 2, open: 1, resolved: 1, yes: 1, base_rate_yes: 1, void_rate: 0 });
     expect(report.rules.find((r) => r.rule === "NO_CRASH_1H")).toMatchObject({ resolved: 1, yes: 0, base_rate_yes: 0 });
     expect(report.lp_coverage).toEqual([{ dex: "synthetic-dex", pools_checked: 1, add_events: 2, remove_events: 1, both_seen: true }]);
-    expect(report.grounding).toMatchObject({ analyses: 2, first_pass_grounded: 2, first_pass_rate: 1, runs: 6, runs_passed: 6, run_pass_rate: 1 });
+    expect(report.grounding).toMatchObject({ analyses: 2, first_pass_grounded: 2, first_pass_rate: 1, runs: 2, runs_passed: 2, run_pass_rate: 1 });
     // D57: each call stores the passing runs' p and their spread; the report aggregates the spread.
-    expect(h!.db.prepare(`SELECT p_runs, spread_bps FROM shadow_calls ORDER BY id LIMIT 1`).get()).toEqual({ p_runs: "[8000,8000,8000]", spread_bps: 0 });
+    expect(h!.db.prepare(`SELECT p_runs, spread_bps FROM shadow_calls ORDER BY id LIMIT 1`).get()).toEqual({ p_runs: "[8000]", spread_bps: 0 });
     expect(report.rules.find((r) => r.rule === "LP_HOLD_1H")?.spread_bps).toEqual({ calls: 2, mean: 0, median: 0, max: 0 });
     // Every tick is timed.
     expect(report.tick_wall_ms.ticks).toBe(3);
@@ -136,10 +136,10 @@ describe("shadow runner (synthetic)", () => {
     // The ledger/ spread record is our own output only: no pool, token or Coingecko value.
     const ledger = buildSpreadLedger(h!.db, h!.clock.nowMs());
     expect(ledger.calls).toHaveLength(4);
-    expect(ledger.calls[0]).toMatchObject({ rule: "LP_HOLD_1H", p_bps: 8000, p_runs: [8000, 8000, 8000], spread_bps: 0, status: "RESOLVED", outcome: 1 });
+    expect(ledger.calls[0]).toMatchObject({ rule: "LP_HOLD_1H", p_bps: 8000, p_runs: [8000], spread_bps: 0, status: "RESOLVED", outcome: 1 });
     const ledgerText = JSON.stringify(ledger);
     for (const secret of [world.pool.pool, world.pool.baseToken, world.pool.symbol, world.pool.reserveUsd, world.pool.dex]) expect(ledgerText).not.toContain(secret);
-    expect(report.llm.calls).toBe(10); // per analysis: planner 1 + analyst 3 + skeptic 1
+    expect(report.llm.calls).toBe(6); // per analysis: planner 1 + analyst 1 (ENSEMBLE_RUNS default) + skeptic 1
     const text = JSON.stringify(report);
     for (const secret of [world.pool.pool, world.pool.baseToken, world.pool.symbol, world.pool.reserveUsd, "48.3k"]) expect(text).not.toContain(secret);
 
@@ -203,5 +203,80 @@ describe("shadow runner (synthetic)", () => {
     for (let m = 0; m < 1000; m++) if (seededShuffle(xs, seededRng(seed + m))[0] === "pool0") first++;
     expect(first).toBeGreaterThan(60);
     expect(first).toBeLessThan(140);
+  });
+
+  it("D62: dev calls and rows before the shadow clock start are left out of every report", async () => {
+    const world: World = { pool: pool(), ohlcvStatus: 200, crashLow: 0.0001, lpPages: [[{ kind: "remove", usd: "100", dt: 600 }, { kind: "add", usd: "900", dt: 300 }]] };
+    const { rt, sdb, llm, t } = setup(world);
+    const deps = { rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once" as const, seeded: seededRng };
+
+    // Before the clock: two calls, then marked as dev (made with an overridden model).
+    await shadowTick(deps, cfg);
+    const pre = h!.db.prepare(`SELECT id, t0, horizon_ts FROM shadow_calls ORDER BY id`).all() as { id: number; t0: number; horizon_ts: number }[];
+    expect(pre).toHaveLength(2);
+    t.t0 = pre[0]?.t0;
+    h!.db.prepare(`UPDATE shadow_calls SET source = 'dev' WHERE id IN (${pre.map((r) => r.id).join(",")})`).run();
+    sdb.abstain(h!.clock.nowMs(), "llm", "no LLM configured");
+
+    // The clock refuses while a worker is beating, then starts once it is quiet.
+    expect(sdb.startClock(h!.clock.nowMs())).toMatchObject({ ok: false });
+    h!.clock.advance(60_000);
+    const clockAt = h!.clock.nowMs();
+    expect(sdb.startClock(clockAt)).toMatchObject({ ok: true });
+    expect(sdb.clockStartMs()).toBe(clockAt);
+
+    // The dev calls resolve after the clock start, but feed no shadow aggregate.
+    h!.clock.advance(((pre[0]?.horizon_ts ?? 0) + 600) * 1000 - h!.clock.nowMs());
+    await shadowTick(deps, { ...cfg, maxCandidates: 0 });
+    expect(h!.db.prepare(`SELECT COUNT(*) AS n FROM shadow_calls WHERE status = 'RESOLVED'`).get()).toEqual({ n: 2 });
+
+    const report = buildReport(h!.db, h!.clock.nowMs());
+    expect(report.shadow_started_at).toBe(new Date(clockAt).toISOString());
+    for (const r of report.rules) expect(r).toMatchObject({ calls: 0, resolved: 0, open: 0 });
+    expect(report.lp_coverage).toEqual([]);
+    expect(report.abstentions_by_stage).toEqual({});
+    expect(report.candidates.cards).toBe(0);
+    expect(report.llm.calls).toBe(0);
+    expect(report.grounding).toMatchObject({ analyses: 0, runs: 0 });
+    expect(buildSpreadLedger(h!.db, h!.clock.nowMs()).calls).toEqual([]);
+    // The pre-clock counters are kept under a dated key, not lost.
+    expect(sdb.meta(`before_clock_${clockAt}`)).toContain("lp_dex_counts");
+  });
+
+  it("public job logs: a --once tick prints only ids and aggregates, never a Coingecko-sourced value", async () => {
+    const world: World = { pool: pool(), ohlcvStatus: 200, crashLow: 0.0001, lpPages: [[{ kind: "remove", usd: "123.45", dt: 600 }, { kind: "add", usd: "987.65", dt: 300 }]] };
+    const { rt, sdb, llm, t } = setup(world);
+    const lines: string[] = [];
+    // Everything the worker can log, at the most verbose level, through the real logger factory.
+    const log = createLogger(["fake-llm-key-000000"], { write: (l: string) => void lines.push(l) }, "trace");
+    const deps = { rt, sdb, llm, clock: h!.clock, log, mode: "once" as const, seeded: seededRng };
+    const printed: string[] = [];
+    const tick = async (c: TickConfig): Promise<void> => {
+      printed.push(JSON.stringify(await shadowTick(deps, c))); // what main prints for --once
+    };
+    await tick(cfg); // scout, analyse, two calls
+    const calls = h!.db.prepare(`SELECT t0, horizon_ts FROM shadow_calls`).all() as { t0: number; horizon_ts: number }[];
+    t.t0 = calls[0]?.t0;
+    h!.clock.advance(((calls[0]?.horizon_ts ?? 0) + 600) * 1000 - h!.clock.nowMs());
+    await tick({ ...cfg, maxCandidates: 0 }); // resolve both
+    world.ohlcvStatus = 500;
+    sdb.insertCall({ pool: world.pool.pool, dex: world.pool.dex, ruleId: 2, decidedAt: 1, t0: 300, horizonTs: 3900, pBps: 5000, pRuns: [5000], spreadBps: 0, gateBits: 1, cardId: 0 });
+    await tick({ ...cfg, maxCandidates: 0 }); // an error path: retried resolution
+    // The Coingecko client logs through the harness logger (debug level); main shares one logger.
+    const clientLines = h!.logs.flatMap((l) => l.split("\n")).filter((l) => l.trim() !== "");
+    const all = [...printed, ...lines, ...clientLines];
+    const out = all.join("\n");
+    expect(clientLines.length).toBeGreaterThan(5);
+    expect(lines.length).toBeGreaterThan(0);
+
+    // No Coingecko-sourced value: market numbers, token text, event amounts, candle prices.
+    const p = world.pool;
+    const values = [p.name, p.symbol, p.reserveUsd, p.quoteLiquidityUsd, String(p.priceUsd), p.priceChangeH1, p.volumeH1, String(p.gtScore), p.top10Pct, String(p.holdersCount), "123.45", "987.65", "0.00042", "0.0001", "48.3k"];
+    for (const v of values) expect(out, v).not.toContain(v);
+    // Only allowlisted keys: ids, statuses, counts and timings.
+    const allowed = new Set(["level", "time", "pid", "hostname", "app", "msg", "endpoint", "status", "fetchId", "attempts", "attempt", "credits", "kind", "retryAfterMs", "err", "sig", "calls", "llmCalls", "failedRuns",
+      "tick", "purged", "files", "cards", "llm", "resolve", "resolved", "unresolvable", "retried", "listed", "prefiltered", "analysed", "creditsThisTick", "errors"]);
+    const keysOf = (o: unknown): string[] => (o !== null && typeof o === "object" ? Object.entries(o).flatMap(([k, v]) => [k, ...keysOf(v)]) : []);
+    for (const l of all) for (const k of keysOf(JSON.parse(l))) expect(allowed.has(k), `${k} in ${l.slice(0, 120)}`).toBe(true);
   });
 });
