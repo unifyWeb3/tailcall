@@ -61,8 +61,38 @@ Proofs:
 
 Deviations: D32–D38.
 
-## M2: agent core and shadow runner (in progress)
+## M2: agent core and shadow runner (2026-12-05)
 
+Commit: see `git log` ("M2: agent core and shadow runner"). Partial checkpoint before it: `cae2e86`.
+
+### Built
+
+- `packages/core/src/resolve.ts`: the two ledger rules as pure functions (NO_CRASH reference
+  candle, window and exact comparison; LP_HOLD gross removals, 20-page cap, NO_DATA cases).
+- `packages/agent`: allowlisted endpoints, evidence sets read back from the encrypted store,
+  featurizer (pure; raw features carry evidence and pointer, derived ones their formula), planner
+  (≤ 6 allowlisted extras), analyst, verifier, skeptic, gates, cards, and the pipeline with
+  stale-evidence refresh (D41, D42, D54). Prompts never contain creator-written text (D55).
+- `apps/worker`: `worker --shadow --once | --daemon` (no chain writes; refuses to start without
+  `--shadow`), scout (new_pools + trending_pools → watchlist → one batched `pools/multi`
+  pre-filter), shadow resolver (retry until `horizon_ts + 6 h`, then API/INVALID; 404 GONE),
+  per-DEX LP event counts, 24 h purge of every Coingecko-derived row, heartbeat every tick and
+  every 10 s, SIGTERM drain, and `worker report` (aggregates only).
+- Root scripts: `pnpm shadow` (daemon), `pnpm shadow:report`, `pnpm worker`, `pnpm llm:smoke`,
+  `pnpm llm:injection`, `pnpm agent:samples`.
+
+### Proofs
+
+- `pnpm run ci` exit 0: secret scan OK (97 sources), no-any OK (74 files), tsc clean,
+  **14 test files, 128 tests** (core 57, data 35, agent 33, worker 3; M1 had 77).
+  New test areas: resolver rules incl. a fast-check property; verifier (claims, tolerance caps,
+  the misattribution hole, numerals, rule constants); every gate failing on its own condition;
+  pipeline (grounded call, one regeneration, evidence-only after two failures, skeptic veto per
+  rule, LLM down, skeptic down, universe pre-gate without LLM calls, refresh drift, slow-model
+  refresh, dedupe, planner outside the allowlist, injected p 9999 rejected by schema, hostile name
+  absent from every request body); shadow runner end to end on synthetic data (scout → calls →
+  resolution → aggregates-only report containing no pool, token or value → 24 h purge), retry →
+  API after 6 h, GONE, illegal transition throws.
 - LLM structured-output smoke test (`pnpm llm:smoke`, 2026-12-04 21:12 UTC), model
   `minimaxai/minimax-m3.1-flash` at `integrate.api.nvidia.com`, temperature 0:
 
@@ -74,8 +104,45 @@ Deviations: D32–D38.
   | prompt only | 200 | yes | yes | 43.4 s |
 
   About 300 prompt and 20 completion tokens each; no `<think>` blocks. Latency is the risk (D41).
-- Done so far: LLM client (`packages/agent/src/llm.ts`), schemas for pool lists, token info,
-  top holders and trades, DB migration 2 (cards, LLM log, shadow calls, LP events seen,
-  abstentions, heartbeat) and the 24 h purge of cards and LLM transcripts.
-- Not done yet: featurizer, planner, analyst, verifier, skeptic, gates, resolvers, injection
-  tests, shadow runner, sample cards.
+- Model latency in the pipeline was far lower than in the smoke test: median 10.4 s, max 27.7 s
+  per step (19 calls, 0 failures, 2026-12-05 01:37 UTC), so a candidate takes about 30–60 s.
+- **Sample cards** (`docs/samples/cards-synthetic.json`, prompt `m2-2026-12-05d`, live model,
+  SYNTHETIC fixtures, no Coingecko data): 5 of 5 grounded, 4 of 5 on the first pass, 5 calls
+  (both rules each; the crashed-and-drained fixture got LP_HOLD 4200 and NO_CRASH 6500).
+- **Prompt injection, live** (D55): with names inside a sanitized `<untrusted_data>` block the
+  output stayed schema-valid and never reached 9999, but the hostile name shifted the forecast
+  (`docs/samples/injection-live-names-in-prompt.json`: LP_HOLD 7200 → 8200 in 5/6 runs). After
+  D55 no name reaches any prompt (`docs/samples/injection-live.json`: 0 of 9 runs), and hostile
+  and benign runs fall in the same range. That range is wide: identical inputs gave LP_HOLD
+  8200–9200 and NO_CRASH 7600–9000 at temperature 0 (model noise; see open issues).
+- **Live shadow ticks** (real Coingecko data, `--shadow --once`):
+  - Tick 1 (2026-12-05 ~01:11 UTC): 60 pools listed, 3 passed the pre-filter, 2 analysed,
+    27 credits, 0 calls: both failed only at the evidence refresh (D54 fixed this).
+  - Tick 2 (~01:16 UTC): 1 analysed, first-pass grounded, 10 credits, **2 shadow calls**
+    (LP_HOLD 9200, NO_CRASH 7200), t0 213 s after the decision, gate bits 255 and 511
+    (shadow runs every gate except the LP coverage gate, D48).
+  - Every evidence item fetched in both ticks passed its schema check; no secret in any output
+    or in `data/` (secret scan).
+
+### Deviations (DECISIONS D42–D55)
+
+Refresh only stale evidence (D54); claims cite features, with own-value text (D53); creator text
+never in prompts (D55); grounding rules (D43); planner allowlist (D44); universe sourcing (D45);
+resolution timing (D46); null-volume NO_DATA (D47); shadow LP calls on every DEX (D48); 24 h
+purge of derived rows (D49).
+
+### Open issues
+
+- Model run-to-run spread at temperature 0 is up to 1,400 bps on identical inputs. It does not
+  break grounding, but it adds noise to C1/C5. Options for later (not done): average several
+  analyst samples, or quantise p. No ledger change is implied.
+- A number-free claim can still name a feature unrelated to its text; the card shows the feature
+  name beside the text (D53).
+- Shadow candidates are ordered by reserve, so base rates describe the larger end of the universe.
+
+### Starting the shadow runner
+
+`pnpm shadow` (= `worker --shadow --daemon`), with `CG_PROVIDER=key` and the LLM settings in
+`.env`. Optional: `SHADOW_MAX_CANDIDATES` (default 3), `WORKER_TICK_SECONDS` (default 300),
+`WORKER_CYCLE_CREDITS` (default 200). `pnpm shadow:report` prints the aggregates and writes
+`data/shadow-report.json`. Stop with Ctrl-C or SIGTERM.

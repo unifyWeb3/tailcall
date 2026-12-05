@@ -1,0 +1,274 @@
+// One candidate through the agent (section 7): base evidence → cheap pre-gates → planner (bounded)
+// → featurizer → analyst → verifier (one regeneration) → skeptic → refresh every item and
+// re-verify on the fresh copies (D41) → gates → decisions and a card. Fails closed at each stage;
+// an LLM failure degrades to an evidence-only card or an abstention, never a guess.
+import { chooseT0, RULE_SPECS, RULES } from "@tailcall/core";
+import type { Clock } from "@tailcall/data";
+import { CARD_ATTRIBUTION, CARD_VERSION, type Card, type CardClaim, type CardFeature, type CardRuleDecision } from "./card.js";
+import { BASE_NAMES, EXTRA_NAMES, PLANNER_MAX_EXTRAS, type EvidenceName, type ExtraName } from "./endpoints.js";
+import { fetchAll, oldestFetchMs, type EvidenceDeps, type EvidenceItem, type EvidenceSet } from "./evidenceSet.js";
+import { featurize, scalarAt, type Feature } from "./featurizer.js";
+import { evaluateGates, universeFailures, type GateResult } from "./gates.js";
+import type { JsonMode, LlmClient } from "./llm.js";
+import { analystSchema, plannerSchema, skepticSchema, type AnalystOutput, type RuleName, type SkepticOutput } from "./llmSchemas.js";
+import { analystPrompt, plannerPrompt, PROMPT_VERSION, skepticPrompt } from "./prompts.js";
+import { runStep } from "./steps.js";
+import { sanitizeUntrusted } from "./untrusted.js";
+import { findNumerals, verifyAll, type Verification } from "./verifier.js";
+
+export interface Candidate {
+  readonly pool: string;
+  readonly baseToken: string;
+  readonly dex: string | null;
+  readonly source: "new_pools" | "trending_pools" | "other";
+}
+
+export interface CallDecision {
+  readonly rule: RuleName;
+  readonly ruleId: number;
+  readonly pBps: number;
+  readonly decidedAtMs: number;
+  readonly t0: number;
+  readonly horizonTs: number;
+  readonly gates: GateResult;
+}
+
+export interface Abstention {
+  readonly stage: string;
+  readonly reason: string;
+}
+
+export interface PipelineDeps {
+  readonly evidence: EvidenceDeps;
+  readonly llm: LlmClient | null;
+  readonly llmMode: JsonMode;
+  readonly clock: Clock;
+  readonly rules: readonly RuleName[];
+  readonly mode: Card["mode"];
+  readonly dataLabel: Card["data_label"];
+  headroom(): number | undefined;
+  hasOpenCall(pool: string, rule: RuleName): boolean;
+  /** null while the LP coverage list is not frozen (shadow). */
+  lpDexListed(dex: string | null): boolean | null;
+  readonly signal?: AbortSignal;
+}
+
+export interface PipelineResult {
+  readonly card: Card;
+  /** True when the evidence was fetched again before the gates. */
+  readonly refreshed?: boolean;
+  readonly calls: readonly CallDecision[];
+  readonly abstentions: readonly Abstention[];
+  readonly firstPassGrounded: boolean | null;
+  readonly llmCalls: number;
+}
+
+/**
+ * Evidence older than this at the decision is fetched again before the gates. The registered rule
+ * is 120 s before the commit is sent; this leaves 60 s for building and sending it.
+ */
+export const REFRESH_AFTER_MS = 60_000;
+
+const ANALYST_MAX_TOKENS = 1500;
+const PLANNER_MAX_TOKENS = 300;
+const SKEPTIC_MAX_TOKENS = 600;
+
+function untrustedOf(set: EvidenceSet): { name: string | null; symbol: string | null } {
+  const ti = set.get("token_info");
+  if (!ti || !ti.valid) return { name: null, symbol: null };
+  const n = scalarAt(ti.json, "/data/attributes/name");
+  const s = scalarAt(ti.json, "/data/attributes/symbol");
+  return { name: n === null ? null : sanitizeUntrusted(n), symbol: s === null ? null : sanitizeUntrusted(s) };
+}
+
+function cardFeatures(features: readonly Feature[], set: EvidenceSet): CardFeature[] {
+  const ev = (n: EvidenceName): { name: string; evidence_id: string; fetched_at: string }[] => {
+    const it = set.get(n);
+    return it ? [{ name: n, evidence_id: it.evidenceId, fetched_at: new Date(it.fetchedAtMs).toISOString() }] : [];
+  };
+  return features.map((f) => ({ ...f, evidence: "pointer" in f.source ? ev(f.source.evidence) : f.source.derivedFrom.flatMap(ev) }));
+}
+
+function feedbackOf(v: Verification): string[] {
+  return [
+    ...v.checks.filter((c) => !c.ok).map((c) => `claim "${c.claim.text.slice(0, 80)}" (feature ${c.claim.feature.slice(0, 64)}): ${c.reason}`),
+    ...v.ungrounded.map((n) => `the number "${n}" in your text matches no feature value or claim`),
+  ];
+}
+
+export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<PipelineResult> {
+  const { clock, signal } = deps;
+  const nowSec = (): number => Math.floor(clock.nowMs() / 1000);
+  const abstentions: Abstention[] = [];
+  let llmCalls = 0;
+  const target = { pool: c.pool, baseToken: c.baseToken };
+  const base: Card = {
+    v: CARD_VERSION,
+    data_label: deps.dataLabel,
+    mode: deps.mode,
+    generated_at: new Date(clock.nowMs()).toISOString(),
+    prompt_version: PROMPT_VERSION,
+    model: deps.llm?.config.model ?? null,
+    pool: c.pool,
+    dex: c.dex,
+    source: c.source,
+    token_untrusted: { name: null, symbol: null },
+    status: "abstain",
+    abstain_reason: null,
+    calls: [],
+    rules: [],
+    features: [],
+    narrative: null,
+    grounding: { first_pass: null, final: null, rejected: [] },
+    attribution: CARD_ATTRIBUTION,
+  };
+  const abstain = (stage: string, reason: string, set?: EvidenceSet, features?: readonly Feature[]): PipelineResult => {
+    abstentions.push({ stage, reason });
+    const card: Card = {
+      ...base,
+      generated_at: new Date(clock.nowMs()).toISOString(),
+      token_untrusted: set ? untrustedOf(set) : base.token_untrusted,
+      abstain_reason: `${stage}: ${reason}`,
+      features: set && features ? cardFeatures(features, set) : [],
+    };
+    return { card, calls: [], abstentions, firstPassGrounded: null, llmCalls };
+  };
+
+  // 1. Cheap checks before spending credits or LLM time.
+  const openRules = deps.rules.filter((r) => !deps.hasOpenCall(c.pool, r));
+  if (openRules.length === 0) return abstain("dedupe", "every rule already has an open call for this pool");
+  const h = deps.headroom();
+  if (h === undefined || h < 0.2) return abstain("credits", "monthly credit headroom under 20% or unknown");
+
+  // 2. Base evidence and universe pre-gate (t0 estimated from now).
+  const set0 = await fetchAll(deps.evidence, BASE_NAMES, target, signal);
+  const pre = universeFailures(set0, Number(chooseT0(BigInt(nowSec()))), c.source);
+  if (pre.length) return abstain("universe", pre.join("; "), set0, featurize(set0, nowSec(), c.pool));
+  const invalidBase = BASE_NAMES.filter((n) => !set0.get(n)?.valid);
+  if (invalidBase.length) return abstain("completeness", `${invalidBase.join(", ")} invalid`, set0, featurize(set0, nowSec(), c.pool));
+
+  if (!deps.llm) {
+    const r = abstain("llm", "no LLM configured", set0, featurize(set0, nowSec(), c.pool));
+    return { ...r, card: { ...r.card, status: "evidence_only" } };
+  }
+  const llm = deps.llm;
+
+  // 3. Planner: up to K extra allowlisted fetches; failure means no extras, not no call.
+  const set1 = new Map<EvidenceName, EvidenceItem>(set0);
+  const f0 = featurize(set0, nowSec(), c.pool);
+  const plan = await runStep(llm, deps.llmMode, "planner", plannerPrompt(f0, openRules), plannerSchema, PLANNER_MAX_TOKENS, signal);
+  llmCalls++;
+  const extras: ExtraName[] = [];
+  if (plan.ok) {
+    for (const r of plan.value.requests) {
+      const n = r.name as ExtraName;
+      if (EXTRA_NAMES.includes(n) && !extras.includes(n) && extras.length < PLANNER_MAX_EXTRAS) extras.push(n);
+    }
+  } else {
+    abstentions.push({ stage: "planner", reason: `planner failed (${plan.error}); no extra evidence` });
+  }
+  for (const [k, v] of await fetchAll(deps.evidence, extras, target, signal)) set1.set(k, v);
+  const f1 = featurize(set1, nowSec(), c.pool);
+
+  // 4. Analyst, verified; one regeneration with the failures fed back.
+  let analyst: AnalystOutput | undefined;
+  let verification: Verification | undefined;
+  let firstPass: boolean | null = null;
+  let feedback: string[] = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const r = await runStep(llm, deps.llmMode, "analyst", analystPrompt(f1, openRules, feedback), analystSchema, ANALYST_MAX_TOKENS, signal);
+    llmCalls++;
+    if (!r.ok) {
+      if (attempt === 0) firstPass = false;
+      feedback = [`your answer was not valid: ${r.error}`];
+      if (r.error.startsWith("HTTP") || r.error === "timeout" || r.error.startsWith("network")) break;
+      continue;
+    }
+    const v = verifyAll(r.value.claims, r.value.summary, set1, f1);
+    if (attempt === 0) firstPass = v.grounded;
+    analyst = r.value;
+    verification = v;
+    if (v.grounded) break;
+    feedback = feedbackOf(v);
+  }
+  const evidenceOnly = (reason: string): PipelineResult => {
+    const res = abstain("grounding", reason, set1, f1);
+    return {
+      ...res,
+      card: { ...res.card, status: "evidence_only", grounding: { first_pass: firstPass, final: false, rejected: verification ? feedbackOf(verification) : [] } },
+      firstPassGrounded: firstPass,
+    };
+  };
+  if (!analyst || !verification) return evidenceOnly("analyst returned no valid answer");
+  if (!verification.grounded) return evidenceOnly("claims or numerals failed verification after one regeneration");
+
+  // 5. Skeptic: per-rule veto. No verdict means the skeptic gate fails.
+  const sk = await runStep(llm, deps.llmMode, "skeptic", skepticPrompt(f1, analyst), skepticSchema, SKEPTIC_MAX_TOKENS, signal);
+  llmCalls++;
+  const verdicts: SkepticOutput["verdicts"] = sk.ok ? sk.value.verdicts : [];
+  if (!sk.ok) abstentions.push({ stage: "skeptic", reason: `skeptic failed (${sk.error})` });
+
+  // 6. If any item is older than REFRESH_AFTER_MS, refresh every item and re-verify the same claims
+  //    and numerals on the fresh copies (D41/D54); otherwise the verified set is fresh enough and
+  //    is used as is. The freshness gate checks whichever set is used.
+  const oldest = oldestFetchMs(set1) ?? 0;
+  const refreshed = clock.nowMs() - oldest > REFRESH_AFTER_MS;
+  const set2: EvidenceSet = refreshed ? await fetchAll(deps.evidence, [...set1.keys()], target, signal) : set1;
+  const decidedAtMs = clock.nowMs();
+  const f2 = refreshed ? featurize(set2, Math.floor(decidedAtMs / 1000), c.pool) : f1;
+  const v2 = refreshed ? verifyAll(analyst.claims, analyst.summary, set2, f2) : verification;
+  const t0 = Number(chooseT0(BigInt(Math.floor(decidedAtMs / 1000))));
+
+  // 7. Gates per rule.
+  const calls: CallDecision[] = [];
+  const rules: CardRuleDecision[] = [];
+  for (const rule of openRules) {
+    const call = analyst.calls.find((x) => x.rule === rule);
+    const verdict = verdicts.find((x) => x.rule === rule);
+    const gates = evaluateGates({
+      rule,
+      sendAtMs: decidedAtMs,
+      t0,
+      set: set2,
+      source: c.source,
+      grounded: v2.grounded,
+      verifiedClaims: v2.checks.filter((x) => x.ok).length,
+      skepticVeto: verdict?.veto,
+      headroom: deps.headroom(),
+      hasOpenCall: deps.hasOpenCall(c.pool, rule),
+      lpDexListed: rule === "LP_HOLD_1H" ? deps.lpDexListed(c.dex) : null,
+    });
+    const failures = [...(call ? [] : ["analyst gave no probability for this rule"]), ...gates.failures.map((f) => `${f.gate}: ${f.reason}`)];
+    const reason = verdict ? (findNumerals(verdict.reason).length === 0 ? sanitizeUntrusted(verdict.reason) : "(withheld: contained numbers)") : null;
+    rules.push({ rule, decision: call && gates.pass ? "call" : "no_call", p_bps: call?.p_bps ?? null, failures, skeptic: verdict ? { veto: verdict.veto, reason } : null });
+    if (call && gates.pass) {
+      const ruleId = RULES[rule];
+      calls.push({ rule, ruleId, pBps: call.p_bps, decidedAtMs, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, gates });
+    } else {
+      for (const f of failures) abstentions.push({ stage: `gate:${rule}`, reason: f });
+    }
+  }
+
+  const claims: CardClaim[] = v2.checks
+    .filter((x) => x.ok && x.feature !== null)
+    .map((x) => {
+      const f = x.feature as Feature;
+      const source: CardClaim["source"] =
+        "pointer" in f.source
+          ? { evidence: f.source.evidence, evidence_id: set2.get(f.source.evidence)?.evidenceId ?? "", pointer: f.source.pointer }
+          : { derived: f.source.formula, inputs: [...f.source.derivedFrom] };
+      return { text: x.claim.text, feature: f.name, kind: f.kind, source, value: x.actual ?? "", comparator: x.claim.comparator, asserted_value: x.claim.asserted_value };
+    });
+  const card: Card = {
+    ...base,
+    generated_at: new Date(decidedAtMs).toISOString(),
+    token_untrusted: untrustedOf(set2),
+    status: calls.length ? "call" : v2.grounded ? "no_call" : "evidence_only",
+    calls: calls.map((x) => ({ rule: x.rule, p_bps: x.pBps, t0: x.t0, horizon_ts: x.horizonTs, gates_ran: x.gates.ran, gates_passed: x.gates.passed })),
+    rules,
+    features: cardFeatures(f2, set2),
+    narrative: v2.grounded ? { summary: analyst.summary, claims } : null,
+    grounding: { first_pass: firstPass, final: v2.grounded, rejected: v2.grounded ? [] : feedbackOf(v2) },
+  };
+  return { card, calls, abstentions, firstPassGrounded: firstPass, llmCalls, refreshed };
+}

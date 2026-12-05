@@ -1,0 +1,148 @@
+// Shadow-mode state in SQLite: watchlist, shadow calls, cards, LLM log, abstentions, LP counts.
+// One writer (the worker). Statements are synchronous, so a SIGTERM between them leaves whole rows.
+import type { Card, LlmExchange } from "@tailcall/agent";
+import type { Db } from "@tailcall/data";
+
+export interface WatchRow {
+  readonly pool: string;
+  readonly base_token: string;
+  readonly dex: string | null;
+  readonly source: string;
+  readonly created_at_ms: number;
+  readonly first_seen_ms: number;
+  readonly last_checked_ms: number | null;
+}
+
+export interface ShadowCallRow {
+  readonly id: number;
+  readonly pool: string;
+  readonly dex: string | null;
+  readonly rule_id: number;
+  readonly decided_at: number;
+  readonly t0: number;
+  readonly horizon_ts: number;
+  readonly p_bps: number;
+  readonly status: "OPEN" | "RESOLVED" | "UNRESOLVABLE";
+  readonly outcome: number | null;
+  readonly code: string | null;
+  readonly attempts: number;
+}
+
+export class ShadowDb {
+  constructor(readonly db: Db) {}
+
+  meta(k: string): string | undefined {
+    return (this.db.prepare(`SELECT v FROM shadow_meta WHERE k = ?`).get(k) as { v: string } | undefined)?.v;
+  }
+  setMetaOnce(k: string, v: string): void {
+    this.db.prepare(`INSERT OR IGNORE INTO shadow_meta (k, v) VALUES (?, ?)`).run(k, v);
+  }
+
+  heartbeat(nowMs: number, mode: string): number {
+    const prev = (this.db.prepare(`SELECT tick FROM heartbeat WHERE id = 1`).get() as { tick: number } | undefined)?.tick ?? 0;
+    this.db.prepare(`INSERT INTO heartbeat (id, at_ms, mode, tick) VALUES (1, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET at_ms = excluded.at_ms, mode = excluded.mode, tick = excluded.tick`).run(nowMs, mode, prev + 1);
+    return prev + 1;
+  }
+  touchHeartbeat(nowMs: number): void {
+    this.db.prepare(`UPDATE heartbeat SET at_ms = ? WHERE id = 1`).run(nowMs);
+  }
+
+  watch(row: Omit<WatchRow, "last_checked_ms">): void {
+    this.db
+      .prepare(`INSERT OR IGNORE INTO watchlist (pool, base_token, dex, source, created_at_ms, first_seen_ms) VALUES (?, ?, ?, ?, ?, ?)`)
+      .run(row.pool, row.base_token, row.dex, row.source, row.created_at_ms, row.first_seen_ms);
+  }
+
+  /** Pools old enough to be at least 30 minutes old at t0, not checked within `recheckMs`. */
+  due(nowMs: number, minAgeMs: number, maxAgeMs: number, recheckMs: number, limit: number): WatchRow[] {
+    return this.db
+      .prepare(
+        `SELECT * FROM watchlist WHERE created_at_ms <= ? AND created_at_ms >= ? AND (last_checked_ms IS NULL OR last_checked_ms <= ?)
+         ORDER BY COALESCE(last_checked_ms, 0) ASC, created_at_ms DESC LIMIT ?`,
+      )
+      .all(nowMs - minAgeMs, nowMs - maxAgeMs, nowMs - recheckMs, limit) as WatchRow[];
+  }
+  checked(pool: string, nowMs: number): void {
+    this.db.prepare(`UPDATE watchlist SET last_checked_ms = ? WHERE pool = ?`).run(nowMs, pool);
+  }
+
+  hasOpenCall(pool: string, ruleId: number): boolean {
+    return this.db.prepare(`SELECT 1 FROM shadow_calls WHERE pool = ? AND rule_id = ? AND status = 'OPEN'`).get(pool, ruleId) !== undefined;
+  }
+
+  insertCard(card: Card, nowMs: number): number {
+    return Number(
+      this.db.prepare(`INSERT INTO cards (pool, dex, created_at_ms, mode, status, card_json) VALUES (?, ?, ?, ?, ?, ?)`).run(card.pool, card.dex, nowMs, card.mode, card.status, JSON.stringify(card)).lastInsertRowid,
+    );
+  }
+
+  /** Running first-pass grounding tally (claim C2 reports the rate). */
+  countGrounding(firstPass: boolean): void {
+    const cur = this.meta("grounding");
+    const g = cur ? (JSON.parse(cur) as { analyses: number; first_pass_grounded: number }) : { analyses: 0, first_pass_grounded: 0 };
+    g.analyses++;
+    if (firstPass) g.first_pass_grounded++;
+    this.db.prepare(`INSERT INTO shadow_meta (k, v) VALUES ('grounding', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(JSON.stringify(g));
+  }
+
+  insertCall(c: { pool: string; dex: string | null; ruleId: number; decidedAt: number; t0: number; horizonTs: number; pBps: number; gateBits: number; cardId: number }): boolean {
+    const r = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO shadow_calls (pool, dex, rule_id, decided_at, t0, horizon_ts, p_bps, gate_bits, lp_dex_listed, card_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+      )
+      .run(c.pool, c.dex, c.ruleId, c.decidedAt, c.t0, c.horizonTs, c.pBps, c.gateBits, c.cardId);
+    return r.changes === 1;
+  }
+
+  dueForResolution(nowSec: number, delaySecs: number, limit: number): ShadowCallRow[] {
+    return this.db.prepare(`SELECT * FROM shadow_calls WHERE status = 'OPEN' AND horizon_ts + ? <= ? ORDER BY horizon_ts ASC LIMIT ?`).all(delaySecs, nowSec, limit) as ShadowCallRow[];
+  }
+
+  /** The one state transition of a shadow call: OPEN → RESOLVED | UNRESOLVABLE. Illegal moves throw. */
+  finish(id: number, nowSec: number, r: { kind: "resolved"; outcome: 0 | 1 } | { kind: "unresolvable"; code: string }): void {
+    const res =
+      r.kind === "resolved"
+        ? this.db.prepare(`UPDATE shadow_calls SET status = 'RESOLVED', outcome = ?, resolved_at = ? WHERE id = ? AND status = 'OPEN'`).run(r.outcome, nowSec, id)
+        : this.db.prepare(`UPDATE shadow_calls SET status = 'UNRESOLVABLE', code = ?, resolved_at = ? WHERE id = ? AND status = 'OPEN'`).run(r.code, nowSec, id);
+    if (res.changes !== 1) throw new Error(`illegal shadow transition for call ${id}: not OPEN`);
+  }
+  attemptFailed(id: number, error: string): void {
+    this.db.prepare(`UPDATE shadow_calls SET attempts = attempts + 1, last_error = ? WHERE id = ?`).run(error.slice(0, 200), id);
+  }
+
+  abstain(nowMs: number, stage: string, reason: string): void {
+    this.db.prepare(`INSERT INTO abstentions (at_ms, stage, reason) VALUES (?, ?, ?)`).run(nowMs, stage, reason.slice(0, 300));
+  }
+
+  logLlm(nowMs: number, x: LlmExchange): void {
+    this.db
+      .prepare(
+        `INSERT INTO llm_log (at_ms, purpose, model, mode, http_status, error, latency_ms, prompt_tokens, completion_tokens, request_json, content) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(nowMs, x.purpose, x.model, x.mode, x.httpStatus, x.error, x.latencyMs, x.promptTokens, x.completionTokens, JSON.stringify(x.request), x.content);
+  }
+
+  /** Counts each LP event once per (pool, event key); returns how many were new. */
+  recordLpEvents(dex: string | null, pool: string, events: readonly { key: string; kind: "add" | "remove" }[], nowMs: number, newPool: boolean): number {
+    const d = dex ?? "unknown";
+    const ins = this.db.prepare(`INSERT OR IGNORE INTO lp_events_seen (dex, pool, event_key, kind, seen_at_ms) VALUES (?, ?, ?, ?, ?)`);
+    let adds = 0;
+    let removes = 0;
+    const tx = this.db.transaction(() => {
+      for (const e of events) {
+        if (ins.run(d, pool, e.key, e.kind, nowMs).changes === 1) {
+          if (e.kind === "add") adds++;
+          else removes++;
+        }
+      }
+      this.db
+        .prepare(
+          `INSERT INTO lp_dex_counts (dex, pools_checked, add_events, remove_events) VALUES (?, ?, ?, ?)
+           ON CONFLICT(dex) DO UPDATE SET pools_checked = pools_checked + excluded.pools_checked, add_events = add_events + excluded.add_events, remove_events = remove_events + excluded.remove_events`,
+        )
+        .run(d, newPool ? 1 : 0, adds, removes);
+    });
+    tx();
+    return adds + removes;
+  }
+}

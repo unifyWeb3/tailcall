@@ -106,13 +106,41 @@ const MIGRATIONS: readonly string[] = [
      mode      TEXT    NOT NULL,
      tick      INTEGER NOT NULL
    );`,
+  // M2 shadow runner: watchlist of scouted pools and per-DEX LP event counts. Watchlist rows and
+  // LP event keys are Coingecko-derived and deleted after 24 h; the counts are aggregates.
+  `ALTER TABLE lp_events_seen ADD COLUMN seen_at_ms INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE cards ADD COLUMN status TEXT;
+   CREATE TABLE watchlist (
+     pool            TEXT    PRIMARY KEY,
+     base_token      TEXT    NOT NULL,
+     dex             TEXT,
+     source          TEXT    NOT NULL,
+     created_at_ms   INTEGER NOT NULL,
+     first_seen_ms   INTEGER NOT NULL,
+     last_checked_ms INTEGER
+   );
+   CREATE TABLE lp_dex_counts (
+     dex            TEXT    PRIMARY KEY,
+     pools_checked  INTEGER NOT NULL DEFAULT 0,
+     add_events     INTEGER NOT NULL DEFAULT 0,
+     remove_events  INTEGER NOT NULL DEFAULT 0
+   );
+   CREATE TABLE shadow_meta (
+     k TEXT PRIMARY KEY,
+     v TEXT NOT NULL
+   );`,
 ];
 
-/** Nulls Coingecko-derived content (cards, LLM transcripts) older than `maxAgeMs`; rows stay. */
+/**
+ * Nulls Coingecko-derived content (cards, LLM transcripts) older than `maxAgeMs`, and deletes
+ * watchlist rows and LP event keys of that age. Aggregate counts and our own call rows stay.
+ */
 export function purgeDerived(db: Db, nowMs: number, maxAgeMs: number): { cards: number; llm: number } {
   const cutoff = nowMs - maxAgeMs;
   const cards = db.prepare(`UPDATE cards SET card_json = NULL, purged_at_ms = ? WHERE created_at_ms < ? AND purged_at_ms IS NULL`).run(nowMs, cutoff).changes;
   const llm = db.prepare(`UPDATE llm_log SET request_json = NULL, content = NULL, purged_at_ms = ? WHERE at_ms < ? AND purged_at_ms IS NULL`).run(nowMs, cutoff).changes;
+  db.prepare(`DELETE FROM lp_events_seen WHERE seen_at_ms < ?`).run(cutoff);
+  db.prepare(`DELETE FROM watchlist WHERE first_seen_ms < ?`).run(cutoff);
   return { cards, llm };
 }
 

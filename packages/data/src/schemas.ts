@@ -207,3 +207,27 @@ export function checkTopHolders(body: Uint8Array): Checked<TopHolders> {
 export function checkTrades(body: Uint8Array): Checked<Trades> {
   return withSchema(tradesSchema, body, () => []);
 }
+
+const txH1 = z.object({ h1: z.object({ buyers: z.number().int().nonnegative(), sellers: z.number().int().nonnegative() }).loose() }).loose();
+export const poolMultiSchema = z.object({
+  data: z.array(
+    z.object({
+      id: z.string(),
+      attributes: z.object({
+        address: z.string().min(1),
+        pool_created_at: isoTime.nullable(),
+        reserve_in_usd: decimalString.nullable(),
+        quote_token_liquidity_usd: decimalString.nullable().optional(),
+        transactions: txH1.optional(),
+        launchpad_details: launchpad,
+      }),
+      relationships: z.object({ dex: z.object({ data: z.object({ id: z.string() }) }), base_token: z.object({ data: z.object({ id: z.string() }) }) }).loose(),
+    }),
+  ),
+});
+export type PoolMulti = z.infer<typeof poolMultiSchema>;
+
+/** pools/multi drops unknown addresses silently (api-contract row 7): returned ⊆ requested. */
+export function checkPoolMulti(body: Uint8Array, requested: readonly string[]): Checked<PoolMulti> {
+  return withSchema(poolMultiSchema, body, (m) => m.data.filter((p) => !requested.includes(p.attributes.address)).map((p) => `pool ${p.attributes.address.slice(0, 12)} was not requested`));
+}

@@ -59,3 +59,19 @@ export function absDec(a: Dec): Dec {
 }
 
 export const DEC_ZERO: Dec = { coef: 0n, exp: 0 };
+
+export function mulDec(a: Dec, b: Dec): Dec {
+  return { coef: a.coef * b.coef, exp: a.exp + b.exp };
+}
+
+/** Plain decimal string (no exponent) of an exact decimal, for display and storage. */
+export function decToString(a: Dec): string {
+  const neg = a.coef < 0n;
+  let digits = (neg ? -a.coef : a.coef).toString();
+  if (a.exp >= 0) return (neg ? "-" : "") + digits + "0".repeat(a.exp);
+  const scale = -a.exp;
+  if (digits.length <= scale) digits = "0".repeat(scale - digits.length + 1) + digits;
+  const int = digits.slice(0, digits.length - scale);
+  const frac = digits.slice(digits.length - scale).replace(/0+$/, "");
+  return (neg && (int !== "0" || frac) ? "-" : "") + int + (frac ? `.${frac}` : "");
+}

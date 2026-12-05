@@ -1,0 +1,102 @@
+// Scout: the candidate universe is Solana pools from new_pools and trending_pools (ledger
+// section 3). New pools are too young when listed, so they wait in a watchlist until they can be
+// 30 minutes old at t0; one batched pools/multi read (≤ 30 addresses, 1 credit) then drops the
+// ones that already fail the cheap universe checks before any per-pool spend.
+import { cmpDec, parseDecimal } from "@tailcall/core";
+import { checkPoolList, checkPoolMulti, type CoingeckoClient, type EvidenceStore } from "@tailcall/data";
+import type { Candidate } from "@tailcall/agent";
+import type { ShadowDb } from "./shadowDb.js";
+
+const N = "/onchain/networks/solana";
+export const MULTI_MAX = 30;
+
+export interface ScoutConfig {
+  readonly newPoolPages: number;
+  readonly trendingDurations: readonly string[];
+  /** A pool must be at least this old when picked (t0 adds ≥ 3 more minutes). */
+  readonly minAgeMs: number;
+  readonly maxAgeMs: number;
+  readonly recheckMs: number;
+}
+
+export const DEFAULT_SCOUT: ScoutConfig = {
+  newPoolPages: 2,
+  trendingDurations: ["1h"],
+  minAgeMs: 27 * 60_000,
+  maxAgeMs: 24 * 3_600_000,
+  recheckMs: 60 * 60_000,
+};
+
+const strip = (id: string): string => id.replace(/^solana_/, "");
+const geDec = (a: string | null | undefined, min: string): boolean => {
+  if (a === null || a === undefined) return false;
+  try {
+    return cmpDec(parseDecimal(a), parseDecimal(min)) >= 0;
+  } catch {
+    return false;
+  }
+};
+
+export interface ScoutResult {
+  readonly listed: number;
+  readonly prefiltered: number;
+  readonly candidates: Candidate[];
+  readonly credits: number;
+}
+
+export async function scout(deps: { client: CoingeckoClient; store: EvidenceStore; sdb: ShadowDb; nowMs: () => number }, cfg: ScoutConfig, limit: number, signal?: AbortSignal): Promise<ScoutResult> {
+  const { client, store, sdb } = deps;
+  let listed = 0;
+  let credits = 0;
+  const lists: { endpoint: string; params: Record<string, string>; source: "new_pools" | "trending_pools" }[] = [
+    ...Array.from({ length: cfg.newPoolPages }, (_, i) => ({ endpoint: `${N}/new_pools`, params: { page: String(i + 1) }, source: "new_pools" as const })),
+    ...cfg.trendingDurations.map((d) => ({ endpoint: `${N}/trending_pools`, params: { duration: d, page: "1" }, source: "trending_pools" as const })),
+  ];
+  for (const l of lists) {
+    const res = await client.get(l.endpoint, l.params, signal ? { signal } : {});
+    credits += res.creditCost;
+    const checked = res.status === 200 ? checkPoolList(res.body) : { ok: false as const, issues: [] };
+    store.markValidity(res.fetchId, checked.ok);
+    if (!checked.ok) continue;
+    for (const p of checked.value.data) {
+      if (p.attributes.pool_created_at === null) continue;
+      listed++;
+      sdb.watch({
+        pool: p.attributes.address,
+        base_token: strip(p.relationships.base_token.data.id),
+        dex: p.relationships.dex.data.id,
+        source: l.source,
+        created_at_ms: Date.parse(p.attributes.pool_created_at),
+        first_seen_ms: deps.nowMs(),
+      });
+    }
+  }
+
+  const due = sdb.due(deps.nowMs(), cfg.minAgeMs, cfg.maxAgeMs, cfg.recheckMs, MULTI_MAX);
+  if (due.length === 0) return { listed, prefiltered: 0, candidates: [], credits };
+  const res = await client.get(`${N}/pools/multi/{addresses}`, { addresses: due.map((d) => d.pool).join(","), include_composition: "true" }, signal ? { signal } : {});
+  credits += res.creditCost;
+  const checked = res.status === 200 ? checkPoolMulti(res.body, due.map((d) => d.pool)) : { ok: false as const, issues: [] };
+  store.markValidity(res.fetchId, checked.ok);
+  for (const d of due) sdb.checked(d.pool, deps.nowMs());
+  if (!checked.ok) return { listed, prefiltered: 0, candidates: [], credits };
+
+  const byPool = new Map(due.map((d) => [d.pool, d]));
+  const candidates: Candidate[] = [];
+  for (const p of checked.value.data) {
+    const a = p.attributes;
+    const h1 = a.transactions?.h1;
+    const ok =
+      a.launchpad_details?.completed !== false &&
+      geDec(a.reserve_in_usd, "10000") &&
+      geDec(a.quote_token_liquidity_usd, "2500") &&
+      h1 !== undefined &&
+      h1.buyers + h1.sellers >= 10;
+    const w = byPool.get(a.address);
+    if (ok && w) candidates.push({ pool: a.address, baseToken: w.base_token, dex: w.dex, source: w.source === "trending_pools" ? "trending_pools" : "new_pools" });
+  }
+  // Prefer the most liquid survivors; cheap and deterministic.
+  const reserve = new Map(checked.value.data.map((p) => [p.attributes.address, p.attributes.reserve_in_usd ?? "0"]));
+  candidates.sort((x, y) => cmpDec(parseDecimal(reserve.get(y.pool) ?? "0"), parseDecimal(reserve.get(x.pool) ?? "0")));
+  return { listed, prefiltered: candidates.length, candidates: candidates.slice(0, limit), credits };
+}

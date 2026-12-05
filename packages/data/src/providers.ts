@@ -41,7 +41,8 @@ export function buildPath(endpoint: string, params: Readonly<Record<string, stri
     const v = params[name];
     if (v === undefined || v === "") throw new DataError(`missing path param ${name} for ${endpoint}`);
     used.add(name);
-    return encodeURIComponent(v);
+    // Commas separate addresses in multi endpoints (pools/multi/{addresses}); keep them literal.
+    return encodeURIComponent(v).replace(/%2C/g, ",");
   });
   const q = Object.keys(params)
     .filter((k) => !used.has(k))

@@ -1,0 +1,178 @@
+// Shadow runner end to end on SYNTHETIC data: scout → agent → shadow calls → resolution →
+// aggregates-only report → 24 h purge.
+import { afterEach, describe, expect, it } from "vitest";
+import pino from "pino";
+import type { ProviderRequest, Runtime } from "@tailcall/data";
+import { LlmClient, samplePools, SyntheticProvider, SyntheticStatus, type AnalystOutput, type SyntheticPool } from "@tailcall/agent";
+import { harness, seedKeyStatus, type Harness } from "../../../packages/data/test/helpers.js";
+import { fakeLlm } from "../../../packages/agent/test/fakeLlm.js";
+import { buildReport } from "../src/report.js";
+import { DEFAULT_SCOUT } from "../src/scout.js";
+import { ShadowDb } from "../src/shadowDb.js";
+import { shadowTick, type TickConfig } from "../src/tick.js";
+
+let h: Harness | undefined;
+afterEach(() => h?.cleanup());
+
+const cfg: TickConfig = { maxCandidates: 3, cycleCredits: 500, resolveLimit: 50, rules: ["LP_HOLD_1H", "NO_CRASH_1H"], scout: DEFAULT_SCOUT, llmMode: "json_schema" };
+
+interface World {
+  pool: SyntheticPool;
+  /** Resolution-time behaviour. */
+  ohlcvStatus: number;
+  crashLow: number | null;
+  lpPages: { kind: "add" | "remove"; usd: string; dt: number }[][];
+}
+
+function listBody(p: SyntheticPool, nowSec: number): unknown {
+  return {
+    data: [
+      {
+        id: `solana_${p.pool}`,
+        type: "pool",
+        attributes: { address: p.pool, pool_created_at: new Date((nowSec - p.ageMin * 60) * 1000).toISOString(), reserve_in_usd: p.reserveUsd },
+        relationships: { dex: { data: { id: p.dex } }, base_token: { data: { id: `solana_${p.baseToken}` } } },
+      },
+    ],
+  };
+}
+
+function setup(world: World): { rt: Runtime; sdb: ShadowDb; llm: LlmClient; t: { t0?: number } } {
+  const t: { t0?: number } = {};
+  h = harness((clock) => {
+    const nowSec = (): number => Math.floor(clock.nowMs() / 1000);
+    const live = (): SyntheticPool => ({ ...world.pool, nowSec: nowSec() });
+    const override = (req: ProviderRequest): unknown => {
+      const p = live();
+      if (req.endpoint.endsWith("/new_pools")) return req.params["page"] === "1" ? listBody(p, nowSec()) : { data: [] };
+      if (req.endpoint.endsWith("/trending_pools")) return { data: [] };
+      if (req.endpoint.includes("/pools/multi/")) {
+        const d = listBody(p, nowSec()) as { data: { attributes: Record<string, unknown> }[] };
+        const a = d.data[0]?.attributes ?? {};
+        Object.assign(a, { quote_token_liquidity_usd: p.quoteLiquidityUsd, transactions: { h1: { buyers: p.buyersH1, sellers: p.sellersH1 } } });
+        return d;
+      }
+      if (req.params["before_timestamp"] !== undefined) {
+        if (world.ohlcvStatus !== 200) return new SyntheticStatus(world.ohlcvStatus);
+        const horizon = Number(req.params["before_timestamp"]);
+        const t0 = horizon - 3600;
+        const list: number[][] = [];
+        for (let ts = horizon - 60; ts >= t0 - 1200; ts -= 60) {
+          const low = ts >= t0 && world.crashLow !== null && ts === t0 + 1200 ? world.crashLow : 0.0004;
+          list.push([ts, 0.00042, 0.00043, low, 0.00042, 5]);
+        }
+        return { data: { attributes: { ohlcv_list: list } } };
+      }
+      if (req.endpoint.endsWith("/liquidity_events") && t.t0 !== undefined) {
+        const page = req.params["cursor"] === undefined ? 0 : Number(req.params["cursor"]);
+        const evs = world.lpPages[page] ?? [];
+        return {
+          data: evs.map((e, i) => ({ attributes: { block_timestamp: new Date(((t.t0 ?? 0) + e.dt) * 1000).toISOString(), kind: e.kind, base_token_amount: "1", quote_token_amount: "1", volume_in_usd: e.usd, tx_hash: `tx${page}-${i}` } })),
+          meta: { next_cursor: page + 1 < world.lpPages.length ? String(page + 1) : null },
+        };
+      }
+      return undefined;
+    };
+    return new SyntheticProvider(clock, new Map([[world.pool.pool, world.pool]]), override);
+  });
+  seedKeyStatus(h);
+  const hh = h;
+  const analyst = (p: SyntheticPool): AnalystOutput => ({
+    calls: [{ rule: "LP_HOLD_1H", p_bps: 8000 }, { rule: "NO_CRASH_1H", p_bps: 9000 }],
+    claims: [
+      { feature: "reserve_usd", text: "Reserve is $48.3k.", asserted_value: p.reserveUsd, comparator: "eq", tolerance: "0" },
+      { feature: "mint_authority", text: "Mint authority is revoked.", asserted_value: "no", comparator: "eq", tolerance: "0" },
+    ],
+    summary: "Steady pool.",
+  });
+  const { fetch } = fakeLlm((role) => (role === "planner" ? { requests: [] } : role === "analyst" ? analyst(world.pool) : { verdicts: [{ rule: "LP_HOLD_1H", veto: false, reason: "ok" }, { rule: "NO_CRASH_1H", veto: false, reason: "ok" }] }));
+  const sdb = new ShadowDb(hh.db);
+  const llm = new LlmClient({ baseUrl: "https://llm.invalid/v1", model: "test-model", timeoutMs: 1000 }, "fake-llm-key-000000", fetch, hh.clock, (x) => sdb.logLlm(hh.clock.nowMs(), x));
+  const rt: Runtime = { db: hh.db, store: hh.store, credits: hh.credits, client: hh.client, provider: new SyntheticProvider(hh.clock, new Map()), close: () => {} };
+  return { rt, sdb, llm, t };
+}
+
+const quiet = pino({ level: "silent" });
+const pool = (): SyntheticPool => ({ ...(samplePools(0)[0] as SyntheticPool), ageMin: 40 });
+
+describe("shadow runner (synthetic)", () => {
+  it("scouts, calls both rules, resolves after horizon, reports aggregates only, purges at 24 h", async () => {
+    const world: World = { pool: pool(), ohlcvStatus: 200, crashLow: 0.0001, lpPages: [[{ kind: "remove", usd: "100", dt: 600 }, { kind: "add", usd: "900", dt: 300 }, { kind: "add", usd: "5", dt: -60 }]] };
+    const { rt, sdb, llm, t } = setup(world);
+    const deps = { rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once" as const };
+
+    const s1 = await shadowTick(deps, cfg);
+    expect(s1).toMatchObject({ listed: 1, prefiltered: 1, analysed: 1, calls: 2, errors: 0 });
+    const calls = h!.db.prepare(`SELECT * FROM shadow_calls ORDER BY rule_id`).all() as { t0: number; horizon_ts: number; status: string }[];
+    expect(calls).toHaveLength(2);
+    t.t0 = calls[0]?.t0;
+
+    // Same pool next tick: dedupe (open calls) and the recheck window keep it out.
+    h!.clock.advance(5 * 60_000);
+    expect((await shadowTick(deps, cfg)).calls).toBe(0);
+
+    // Before horizon + 10 min nothing resolves; after it both do.
+    h!.clock.advance(((calls[0]?.horizon_ts ?? 0) + 600) * 1000 - h!.clock.nowMs());
+    const s3 = await shadowTick(deps, cfg);
+    expect(s3.resolve).toEqual({ resolved: 2, unresolvable: 0, retried: 0 });
+    // The resolved pool is due again after an hour, so this tick also opens two new calls.
+    const done = h!.db.prepare(`SELECT rule_id, status, outcome FROM shadow_calls ORDER BY id LIMIT 2`).all();
+    expect(done).toEqual([
+      { rule_id: 1, status: "RESOLVED", outcome: 1 }, // 100 USD removed < 5000; adds do not count
+      { rule_id: 2, status: "RESOLVED", outcome: 0 }, // low 0.0001 < half of 0.00042
+    ]);
+
+    const report = buildReport(h!.db, h!.clock.nowMs());
+    expect(report.rules.find((r) => r.rule === "LP_HOLD_1H")).toMatchObject({ calls: 2, open: 1, resolved: 1, yes: 1, base_rate_yes: 1, void_rate: 0 });
+    expect(report.rules.find((r) => r.rule === "NO_CRASH_1H")).toMatchObject({ resolved: 1, yes: 0, base_rate_yes: 0 });
+    expect(report.lp_coverage).toEqual([{ dex: "synthetic-dex", pools_checked: 1, add_events: 2, remove_events: 1, both_seen: true }]);
+    expect(report.grounding).toMatchObject({ analyses: 2, first_pass_grounded: 2, first_pass_rate: 1 });
+    expect(report.llm.calls).toBe(6);
+    const text = JSON.stringify(report);
+    for (const secret of [world.pool.pool, world.pool.baseToken, world.pool.symbol, world.pool.reserveUsd, "48.3k"]) expect(text).not.toContain(secret);
+
+    // 24 h later: card contents, LLM transcripts, watchlist and LP event keys are gone; aggregates stay.
+    // The calls opened at the resolve tick resolve now too; their pool shows no new LP events.
+    world.lpPages = [];
+    h!.clock.advance(25 * 3_600_000);
+    await shadowTick(deps, { ...cfg, maxCandidates: 0 });
+    expect(h!.db.prepare(`SELECT COUNT(*) AS n FROM cards WHERE card_json IS NOT NULL`).get()).toEqual({ n: 0 });
+    expect(h!.db.prepare(`SELECT COUNT(*) AS n FROM llm_log WHERE content IS NOT NULL OR request_json IS NOT NULL`).get()).toEqual({ n: 0 });
+    expect(h!.db.prepare(`SELECT COUNT(*) AS n FROM lp_events_seen`).get()).toEqual({ n: 0 });
+    // The scout re-lists the pool this tick; only rows older than 24 h must be gone.
+    expect(h!.db.prepare(`SELECT COUNT(*) AS n FROM watchlist WHERE first_seen_ms < ?`).get(h!.clock.nowMs() - 24 * 3_600_000)).toEqual({ n: 0 });
+    expect(buildReport(h!.db, h!.clock.nowMs()).lp_coverage[0]).toMatchObject({ add_events: 2, remove_events: 1 });
+  });
+
+  it("resolution failures retry, then become Unresolvable API after horizon + 6 h; 404 is GONE", async () => {
+    const world: World = { pool: pool(), ohlcvStatus: 200, crashLow: null, lpPages: [] };
+    const { rt, sdb, llm } = setup(world);
+    const deps = { rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once" as const };
+    const noScout = { ...cfg, maxCandidates: 0, rules: ["NO_CRASH_1H"] as const };
+    await shadowTick(deps, { ...cfg, rules: ["NO_CRASH_1H"] });
+    const c = h!.db.prepare(`SELECT id, horizon_ts FROM shadow_calls`).get() as { id: number; horizon_ts: number };
+    world.ohlcvStatus = 500;
+    h!.clock.advance((c.horizon_ts + 700) * 1000 - h!.clock.nowMs());
+    expect((await shadowTick(deps, noScout)).resolve).toEqual({ resolved: 0, unresolvable: 0, retried: 1 });
+    expect(h!.db.prepare(`SELECT status, attempts, last_error FROM shadow_calls WHERE id = ?`).get(c.id)).toEqual({ status: "OPEN", attempts: 1, last_error: "API: HttpStatusError" });
+    h!.clock.advance(6 * 3_600_000);
+    expect((await shadowTick(deps, noScout)).resolve).toEqual({ resolved: 0, unresolvable: 1, retried: 0 });
+    expect(h!.db.prepare(`SELECT status, code FROM shadow_calls WHERE id = ?`).get(c.id)).toEqual({ status: "UNRESOLVABLE", code: "API" });
+
+    // A second call whose pool is gone at resolution: GONE at the first attempt.
+    sdb.insertCall({ pool: "GonePool", dex: "d", ruleId: 2, decidedAt: 1, t0: 300, horizonTs: 3900, pBps: 5000, gateBits: 1, cardId: 0 });
+    world.ohlcvStatus = 404;
+    await shadowTick(deps, noScout);
+    expect(h!.db.prepare(`SELECT status, code FROM shadow_calls WHERE pool = 'GonePool'`).get()).toEqual({ status: "UNRESOLVABLE", code: "GONE" });
+  });
+
+  it("a shadow call moves only OPEN → final; a second finish throws", () => {
+    const world: World = { pool: pool(), ohlcvStatus: 200, crashLow: null, lpPages: [] };
+    const { sdb } = setup(world);
+    sdb.insertCall({ pool: "P", dex: "d", ruleId: 2, decidedAt: 1, t0: 300, horizonTs: 3900, pBps: 5000, gateBits: 1, cardId: 0 });
+    const id = (h!.db.prepare(`SELECT id FROM shadow_calls`).get() as { id: number }).id;
+    sdb.finish(id, 5000, { kind: "resolved", outcome: 1 });
+    expect(() => sdb.finish(id, 5001, { kind: "unresolvable", code: "API" })).toThrow(/illegal/);
+    expect(sdb.insertCall({ pool: "P", dex: "d", ruleId: 2, decidedAt: 1, t0: 300, horizonTs: 3900, pBps: 5000, gateBits: 1, cardId: 0 })).toBe(false);
+  });
+});

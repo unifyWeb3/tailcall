@@ -29,3 +29,14 @@ describe("exact decimals", () => {
     );
   });
 });
+
+describe("decimal multiply and print", () => {
+  it("multiplies exactly and prints without exponent", async () => {
+    const { mulDec, decToString } = await import("../src/index.js");
+    expect(decToString(mulDec(parseDecimal("0.05"), parseDecimal("12345.6")))).toBe("617.28");
+    expect(decToString(parseDecimal("1.5e-7"))).toBe("0.00000015");
+    expect(decToString(parseDecimal("-2.50"))).toBe("-2.5");
+    expect(decToString(parseDecimal("3e2"))).toBe("300");
+    expect(decToString(parseDecimal("0.000"))).toBe("0");
+  });
+});
