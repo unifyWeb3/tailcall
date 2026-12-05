@@ -155,3 +155,49 @@ purge of derived rows (D49).
 `.env`. Optional: `SHADOW_MAX_CANDIDATES` (default 3), `WORKER_TICK_SECONDS` (default 300),
 `WORKER_CYCLE_CREDITS` (default 200). `pnpm shadow:report` prints the aggregates and writes
 `data/shadow-report.json`. Stop with Ctrl-C or SIGTERM.
+
+## Pre-shadow changes (2026-12-05, after M2 acceptance)
+
+Commit `2030186` plus this record. Decisions D56–D59, addendum `docs/CLAIM_LEDGER_ADDENDUM_2026-12-05.md`.
+
+### Model comparison (`pnpm llm:compare`, synthetic fixtures, 2026-12-05 ~02:50 UTC)
+
+| | `minimaxai/minimax-m3.1 flash` (current `.env`) | `minimaxai/minimax-m3.1-flash` |
+|---|---|---|
+| On the endpoint's model list (31 ids) | no (contains a space) | yes |
+| Strict `json_schema` | not testable: rejected by `parseLlmConfig` before any request | HTTP 200, schema-valid |
+| Latency per LLM call, p50 / p95 | — | 15.0 s / 33.5 s (planner 10.9 / 14.8, analyst 16.0 / 33.5, skeptic 8.4 / 11.8) |
+| Wall time per candidate, p50 / p95 | — | 52 s / 73 s |
+| Sealed p over 6 identical runs, LP_HOLD | — | 8200–9200 (spread 1000) |
+| Sealed p over 6 identical runs, NO_CRASH | — | 7600–8800 (spread 1200) |
+| Every analyst answer (27), LP_HOLD / NO_CRASH | — | spread 1000 / 1400 |
+| Errors | — | 3 × HTTP 429 in 42 calls (three parallel analyst calls) |
+
+The median of three passing runs (D57) narrowed the spread only slightly (1000/1200 vs 1000/1400).
+Details: `docs/samples/model-compare-minimaxai_minimax-m3.1-flash.json`.
+
+### Shadow tick wall time (live, `--once` processes 13 min apart, 03:44–04:49 UTC)
+
+Process wall per tick: 3.5, 61.5, 154.8, 195.6, 61.7, 8.3 s (0, 1, 3, 3, 1, 0 candidates
+analysed); p50 61.5 s, p95 195.6 s (nearest rank, n = 6). A `--shadow --daemon` started at
+03:25:55 UTC ran on the same database at the same time and pre-checked some pools, so busy ticks
+may be under-represented.
+
+GitHub Actions projection, each job billed as ceil((wall + 30 s) / 60): 1, 2, 4, 4, 2, 1 min,
+mean 2.33. Dec 10 00:00 to Dec 15 24:00 UTC: `*/13` cron fires 5 times an hour (720 jobs);
+exact 13-minute spacing gives 664.
+
+| Per-job assumption | Cron `*/13` | Exact 13 min |
+|---|---|---|
+| mean of measured (2.33 min) | **1,680** | **1,549** |
+| p50 tick (2 min) | **1,440** | **1,328** |
+| p95 tick (4 min) | **2,880** | **2,656** |
+| no candidates (1 min) | 720 | 664 |
+
+Bold: over the 900-minute budget. To Dec 15 12:00 only: 1,540 / 1,421 at the mean.
+
+### Other observations
+
+- `liquidity_events` returned HTTP 400 for both fluxbeam pools tried and 200 for all 9 pumpswap
+  pools; the completeness gate blocked those candidates (input for the LP coverage list).
+- Ticks recorded 4 shadow calls under D57 (passing-run spreads 0, 0, 500, 0 bps).
