@@ -1,0 +1,124 @@
+{
+  "run_at": "2026-12-05T18:41:22.378Z",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
+  "endpoint_host": "integrate.api.nvidia.com",
+  "strict_json_schema": {
+    "http_status": 200,
+    "schema_valid": false,
+    "error": "response had no message content",
+    "latency_ms": 3743
+  },
+  "data_label": "SYNTHETIC FIXTURE (one pool, identical numbers every run)",
+  "pipeline_runs": 6,
+  "ensemble_runs": 1,
+  "statuses": [
+    "evidence_only",
+    "evidence_only",
+    "evidence_only",
+    "evidence_only",
+    "evidence_only",
+    "evidence_only"
+  ],
+  "llm_calls": 18,
+  "llm_errors": [
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "HTTP 503: {\"message\":\"Service temporarily unavailable\",\"type\":\"Service Unavailab",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content",
+    "response had no message content"
+  ],
+  "http_429": 0,
+  "schema_pass": {
+    "answers": 17,
+    "valid": 0,
+    "rate": 0
+  },
+  "first_pass_grounded": {
+    "runs": 6,
+    "grounded": 0
+  },
+  "latency_ms": {
+    "all": {
+      "n": 0,
+      "p50": null,
+      "p95": null
+    },
+    "planner": {
+      "n": 0,
+      "p50": null,
+      "p95": null
+    },
+    "analyst": {
+      "n": 0,
+      "p50": null,
+      "p95": null
+    },
+    "skeptic": {
+      "n": 0,
+      "p50": null,
+      "p95": null
+    }
+  },
+  "pipeline_wall_ms": {
+    "p50": 27054,
+    "p95": 48798,
+    "max": 48798
+  },
+  "sealed_p_bps": {
+    "LP_HOLD_1H": {
+      "values": [],
+      "n": 0,
+      "min": null,
+      "max": null,
+      "spread_bps": null
+    },
+    "NO_CRASH_1H": {
+      "values": [],
+      "n": 0,
+      "min": null,
+      "max": null,
+      "spread_bps": null
+    }
+  },
+  "analyst_answers_p_bps": {
+    "LP_HOLD_1H": {
+      "n": 0,
+      "min": null,
+      "max": null,
+      "spread_bps": null
+    },
+    "NO_CRASH_1H": {
+      "n": 0,
+      "min": null,
+      "max": null,
+      "spread_bps": null
+    }
+  },
+  "passing_runs_per_round": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ]
+}
