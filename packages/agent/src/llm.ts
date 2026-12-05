@@ -1,16 +1,34 @@
-// OpenAI-compatible chat client (LLM_BASE_URL, LLM_API_KEY, LLM_MODEL). Temperature 0, hard
+// OpenAI-compatible chat client (LLM_BASE_URL, LLM_API_KEY, LLM_MODELS). Temperature 0, hard
 // token caps, timeout and AbortSignal on every call. The key travels only in the Authorization
 // header; errors and records never contain it.
+//
+// Fallback chain (D68): LLM_MODELS is an ordered, comma-separated list. A request goes to the first
+// model whose circuit breaker admits it; on a timeout (45 s), a network failure, HTTP 429 or 5xx,
+// or an answer without content it goes to the next. A session (one candidate) only moves forward
+// along the chain, so its steps never bounce between models. Every result names the model that
+// produced it. When every model fails the result is an error starting "all models failed".
 import { ConfigError } from "@tailcall/core";
-import type { Clock, Env } from "@tailcall/data";
+import { CircuitBreaker, type Clock, type Env } from "@tailcall/data";
+import { MODEL_OPTIONS, modelDescriptor } from "./models.js";
 
 export type JsonMode = "json_schema" | "json_object" | "guided_json" | "prompt_only";
 
 export interface LlmConfig {
   readonly baseUrl: string;
+  /** The first model of the chain. */
   readonly model: string;
+  /** The rest of the chain, in order. */
+  readonly fallbacks?: readonly string[];
   readonly timeoutMs: number;
 }
+
+/** Per-call timeout (D68). */
+export const LLM_TIMEOUT_MS = 45_000;
+/** Consecutive failures that open a model's breaker, and how long it stays open (D68). */
+export const LLM_BREAKER_THRESHOLD = 3;
+export const LLM_BREAKER_COOLDOWN_MS = 10 * 60_000;
+
+const MODEL_ID = /^[\w.\-/:]+$/;
 
 export function parseLlmConfig(env: Env): { config: LlmConfig; apiKey: string } {
   const raw = env["LLM_BASE_URL"] ?? "";
@@ -21,11 +39,18 @@ export function parseLlmConfig(env: Env): { config: LlmConfig; apiKey: string } 
     throw new ConfigError("LLM_BASE_URL is not a valid URL");
   }
   if (url.protocol !== "https:") throw new ConfigError("LLM_BASE_URL must use https");
-  const model = env["LLM_MODEL"] ?? "";
-  if (!/^[\w.\-/:]+$/.test(model)) throw new ConfigError("LLM_MODEL is missing or malformed");
+  // LLM_MODELS wins; LLM_MODEL alone is a one-model chain. Both set and different: refuse, so a
+  // stale line cannot silently pick the model.
+  const list = env["LLM_MODELS"];
+  const single = env["LLM_MODEL"];
+  const models = list !== undefined && list !== "" ? list.split(",").map((m) => m.trim()) : [single ?? ""];
+  if (models.some((m) => !MODEL_ID.test(m))) throw new ConfigError("LLM_MODELS (or LLM_MODEL) is missing or has a malformed model id");
+  if (new Set(models).size !== models.length) throw new ConfigError("LLM_MODELS lists a model twice");
+  if (list && single && single !== models[0]) throw new ConfigError("LLM_MODEL and LLM_MODELS disagree; keep only LLM_MODELS");
   const apiKey = env["LLM_API_KEY"] ?? "";
   if (apiKey.length < 8) throw new ConfigError("LLM_API_KEY is missing");
-  return { config: { baseUrl: url.toString().replace(/\/+$/, ""), model, timeoutMs: 90_000 }, apiKey };
+  const [model, ...fallbacks] = models as [string, ...string[]];
+  return { config: { baseUrl: url.toString().replace(/\/+$/, ""), model, fallbacks, timeoutMs: LLM_TIMEOUT_MS }, apiKey };
 }
 
 export interface LlmRequest {
@@ -55,6 +80,8 @@ export interface LlmExchange {
 }
 
 export interface LlmResult extends LlmExchange {
+  /** Descriptor of the model that produced this result (models.ts); null when none answered. */
+  readonly descriptor: string | null;
   /** Parsed JSON object, or undefined when the content held none. */
   readonly json: unknown;
 }
@@ -99,13 +126,68 @@ export class LlmClient {
     this.#apiKey = apiKey;
   }
 
-  toJSON(): Record<string, string> {
-    return { model: this.config.model };
+  readonly #breakers = new Map<string, CircuitBreaker>();
+
+  /** The chain, in order. */
+  get models(): readonly string[] {
+    return [this.config.model, ...(this.config.fallbacks ?? [])];
   }
 
-  async complete(req: LlmRequest): Promise<LlmResult> {
+  toJSON(): Record<string, unknown> {
+    return { models: this.models };
+  }
+
+  breaker(model: string): CircuitBreaker {
+    let b = this.#breakers.get(model);
+    if (!b) {
+      b = new CircuitBreaker(this.clock, LLM_BREAKER_THRESHOLD, LLM_BREAKER_COOLDOWN_MS);
+      this.#breakers.set(model, b);
+    }
+    return b;
+  }
+
+  /** A forward-only view of the chain for one candidate's steps. */
+  session(): LlmSession {
+    return new LlmSession(this);
+  }
+
+  /** One request, starting at the head of the chain. */
+  complete(req: LlmRequest): Promise<LlmResult> {
+    return this.session().complete(req);
+  }
+
+  /** Walks the chain from index `from`. Returns the result and the index that produced it. */
+  async completeFrom(req: LlmRequest, from: number): Promise<{ result: LlmResult; index: number }> {
+    const tried: string[] = [];
+    let last: LlmResult | undefined;
+    for (let i = from; i < this.models.length; i++) {
+      const model = this.models[i] as string;
+      const b = this.breaker(model);
+      if (!b.tryAcquire()) {
+        tried.push(`${model}: circuit open`);
+        continue;
+      }
+      const r = await this.once(model, req);
+      if (r.error === null) b.onSuccess();
+      // Our own abort, or an error that is not about availability (HTTP 400: the step retries in
+      // json_object mode on the same model): return it as is, breaker untouched.
+      if (r.error === null || !shouldFallBack(r.error)) return { result: r, index: i };
+      b.onFailure();
+      tried.push(`${model}: ${r.error.slice(0, 60)}`);
+      last = r;
+    }
+    const error = `all models failed (${tried.join("; ") || "empty chain"})`;
+    return {
+      result: last ? { ...last, error, json: undefined, descriptor: null } : { purpose: req.purpose, model: "", mode: req.mode, request: { system: req.system, user: req.user, maxTokens: req.maxTokens }, httpStatus: null, content: null, finishReason: null, promptTokens: null, completionTokens: null, latencyMs: 0, error, json: undefined, descriptor: null },
+      index: this.models.length,
+    };
+  }
+
+  /** One request to one model. */
+  async once(model: string, req: LlmRequest): Promise<LlmResult> {
     const body: Record<string, unknown> = {
-      model: this.config.model,
+      ...(MODEL_OPTIONS[model] ?? {}),
+      model,
       temperature: 0,
       top_p: 1,
       max_tokens: req.maxTokens,
@@ -155,7 +237,7 @@ export class LlmClient {
     }
     const exchange: LlmExchange = {
       purpose: req.purpose,
-      model: this.config.model,
+      model,
       mode: req.mode,
       request: { system: req.system, user: req.user, maxTokens: req.maxTokens },
       httpStatus,
@@ -167,6 +249,28 @@ export class LlmClient {
       error,
     };
     this.record(exchange);
-    return { ...exchange, json: content === null ? undefined : extractJson(content) };
+    return { ...exchange, json: content === null ? undefined : extractJson(content), descriptor: error === null ? modelDescriptor(model) : null };
   }
+}
+
+/** Errors that move a request to the next model: transport, overload, or an empty answer. */
+export function shouldFallBack(error: string): boolean {
+  return error === "timeout" || error.startsWith("network") || /^HTTP (429|5\d\d)\b/.test(error) || error === "response had no message content";
+}
+
+/** Forward-only position in the chain for one candidate (D68). */
+export class LlmSession {
+  #index = 0;
+  constructor(readonly client: LlmClient) {}
+
+  async complete(req: LlmRequest): Promise<LlmResult> {
+    const { result, index } = await this.client.completeFrom(req, this.#index);
+    if (index > this.#index && index < this.client.models.length) this.#index = index;
+    return result;
+  }
+}
+
+/** What a pipeline step needs: an LlmClient or one of its sessions. */
+export interface LlmCaller {
+  complete(req: LlmRequest): Promise<LlmResult>;
 }

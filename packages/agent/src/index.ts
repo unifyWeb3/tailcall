@@ -1,4 +1,5 @@
 export * from "./llm.js";
+export * from "./models.js";
 export * from "./untrusted.js";
 export * from "./endpoints.js";
 export * from "./evidenceSet.js";

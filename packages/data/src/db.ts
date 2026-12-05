@@ -144,6 +144,10 @@ const MIGRATIONS: readonly string[] = [
   // Shadow bookkeeping (D62): calls made outside the shadow run proper (for example measurement
   // ticks with an overridden model) are marked source = 'dev' and left out of every shadow report.
   `ALTER TABLE shadow_calls ADD COLUMN source TEXT NOT NULL DEFAULT 'shadow';`,
+  // Fallback chain (D68): the descriptor of the model that produced each call, and its sha256
+  // (the call's model_id_hash). NULL for rows written before the chain existed.
+  `ALTER TABLE shadow_calls ADD COLUMN model TEXT;
+   ALTER TABLE shadow_calls ADD COLUMN model_id_hash TEXT;`,
 ];
 
 /**

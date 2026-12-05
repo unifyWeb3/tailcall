@@ -108,7 +108,7 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
         if (r.firstPassGrounded !== null) sdb.countGrounding(r.firstPassGrounded, r.rounds[0]);
         for (const a of r.abstentions) sdb.abstain(now(), a.stage, a.reason);
         for (const call of r.calls) {
-          if (sdb.insertCall({ pool: c.pool, dex: c.dex, ruleId: call.ruleId, decidedAt: Math.floor(call.decidedAtMs / 1000), t0: call.t0, horizonTs: call.horizonTs, pBps: call.pBps, pRuns: call.pRuns, spreadBps: call.spreadBps, gateBits: call.gates.passed, cardId, source: cfg.probe ? "probe" : "shadow" })) calls++;
+          if (sdb.insertCall({ pool: c.pool, dex: c.dex, ruleId: call.ruleId, decidedAt: Math.floor(call.decidedAtMs / 1000), t0: call.t0, horizonTs: call.horizonTs, pBps: call.pBps, pRuns: call.pRuns, spreadBps: call.spreadBps, gateBits: call.gates.passed, cardId, source: cfg.probe ? "probe" : "shadow", model: call.model, modelIdHash: call.modelIdHash })) calls++;
         }
         // Failed analyst runs: counted here and kept in llm_log (purged at 24 h); never on the card.
         log.info({ status: r.card.status, calls: r.calls.length, llmCalls: r.llmCalls, failedRuns: r.failedRuns.length }, "candidate analysed");

@@ -29,6 +29,8 @@ export function ensembleRunsFrom(env: Readonly<Record<string, string | undefined
 export interface AnalystRun {
   readonly value: AnalystOutput;
   readonly verification: Verification;
+  /** Descriptor of the model that produced the run (D68). */
+  readonly model?: string | null;
 }
 
 export interface RuleEnsemble {

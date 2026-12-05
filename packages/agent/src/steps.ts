@@ -2,15 +2,15 @@
 // rejects strict json_schema (HTTP 400) gets one retry in json_object mode; nothing else retries,
 // because each call takes tens of seconds and the pipeline degrades instead (section 7.8).
 import type { z } from "zod";
-import type { JsonMode, LlmClient } from "./llm.js";
+import type { JsonMode, LlmCaller } from "./llm.js";
 import { jsonSchemaOf } from "./llmSchemas.js";
 
 export type StepResult<T> =
-  | { readonly ok: true; readonly value: T; readonly latencyMs: number }
+  | { readonly ok: true; readonly value: T; readonly latencyMs: number; readonly descriptor: string | null }
   | { readonly ok: false; readonly error: string; readonly latencyMs: number };
 
 export async function runStep<T>(
-  llm: LlmClient,
+  llm: LlmCaller,
   mode: JsonMode,
   purpose: string,
   prompt: { system: string; user: string },
@@ -27,7 +27,7 @@ export async function runStep<T>(
       const issue = parsed.error.issues[0];
       return { ok: false, error: `schema: ${issue ? `${issue.path.join("/")} ${issue.message}` : "invalid"}`, latencyMs: r.latencyMs, status: r.httpStatus };
     }
-    return { ok: true, value: parsed.data, latencyMs: r.latencyMs, status: r.httpStatus };
+    return { ok: true, value: parsed.data, latencyMs: r.latencyMs, status: r.httpStatus, descriptor: r.descriptor };
   };
   const first = await once(mode);
   if (!first.ok && mode === "json_schema" && first.status === 400) {

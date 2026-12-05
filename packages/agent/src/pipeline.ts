@@ -10,6 +10,7 @@ import { fetchAll, oldestFetchMs, type EvidenceDeps, type EvidenceItem, type Evi
 import { featurize, scalarAt, type Feature } from "./featurizer.js";
 import { evaluateGates, universeFailures, type GateResult } from "./gates.js";
 import type { JsonMode, LlmClient } from "./llm.js";
+import { modelIdHashHex } from "./models.js";
 import { combineRuns, DEFAULT_ENSEMBLE_RUNS, minPassingRuns, type AnalystRun, type RuleEnsemble } from "./ensemble.js";
 import { analystSchema, plannerSchema, skepticSchema, type AnalystOutput, type RuleName, type SkepticOutput } from "./llmSchemas.js";
 import { analystPrompt, plannerPrompt, PROMPT_VERSION, skepticPrompt } from "./prompts.js";
@@ -35,6 +36,9 @@ export interface CallDecision {
   /** Each analyst run's p_bps for this rule, and max − min. */
   readonly pRuns: readonly number[];
   readonly spreadBps: number;
+  /** Descriptor of the model that produced the sealed p, and its sha256 (model_id_hash, D68). */
+  readonly model: string;
+  readonly modelIdHash: string;
 }
 
 export interface Abstention {
@@ -88,7 +92,7 @@ export interface FailedRun {
   readonly reasons: readonly string[];
 }
 
-const isTransport = (e: string): boolean => e.startsWith("HTTP") || e === "timeout" || e.startsWith("network");
+const isTransport = (e: string): boolean => e.startsWith("HTTP") || e === "timeout" || e.startsWith("network") || e.startsWith("all models failed");
 
 /**
  * Evidence older than this at the decision is fetched again before the gates. The registered rule
@@ -138,7 +142,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     mode: deps.mode,
     generated_at: new Date(clock.nowMs()).toISOString(),
     prompt_version: PROMPT_VERSION,
-    model: deps.llm?.config.model ?? null,
+    model: null,
     pool: c.pool,
     dex: c.dex,
     source: c.source,
@@ -190,6 +194,8 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     rounds: GroundingRound[];
     failedRuns: FailedRun[];
     grounding0: { first_pass: boolean | null; rounds: GroundingRound[]; rejected: string[] };
+    /** Descriptor of the model that produced the sealed p (D68). */
+    model: string;
   };
   const constantForecast = (): Forecast => {
     const set1 = new Map<EvidenceName, EvidenceItem>(set0);
@@ -204,6 +210,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
       rounds: [],
       failedRuns: [],
       grounding0: { first_pass: null, rounds: [], rejected: [] },
+      model: `constant-${CONSTANT_P_BPS}`,
     };
   };
   const llmForecast = async (): Promise<Forecast | PipelineResult> => {
@@ -211,7 +218,8 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
       const r = abstain("llm", "no LLM configured", set0, featurize(set0, nowSec(), c.pool));
       return { ...r, card: { ...r.card, status: "evidence_only" } };
     }
-    const llm = deps.llm;
+    // One forward-only session of the fallback chain per candidate (D68).
+    const llm = deps.llm.session();
 
     // 3. Planner: up to K extra allowlisted fetches; failure means no extras, not no call.
     const set1 = new Map<EvidenceName, EvidenceItem>(set0);
@@ -239,6 +247,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     const failedRuns: FailedRun[] = [];
     let chosenRun: AnalystRun | undefined;
     let perRule: readonly RuleEnsemble[] = [];
+    let mixedModels = false;
     for (let round = 1; round <= 2; round++) {
       const prompt = analystPrompt(f1, openRules, feedback);
       const results = await Promise.all(Array.from({ length: runs }, () => runStep(llm, deps.llmMode, "analyst", prompt, analystSchema, ANALYST_MAX_TOKENS, signal)));
@@ -248,7 +257,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
       for (const r of results) {
         if (r.ok) {
           answered++;
-          const run = { value: r.value, verification: verifyAll(r.value.claims, r.value.summary, set1, f1) };
+          const run = { value: r.value, verification: verifyAll(r.value.claims, r.value.summary, set1, f1), model: r.descriptor };
           answers.push(run);
           if (!run.verification.grounded) failedRuns.push({ round, reasons: feedbackOf(run.verification) });
         } else if (!isTransport(r.error)) {
@@ -261,6 +270,9 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
       if (combined.ok) {
         chosenRun = answers[combined.chosen];
         perRule = combined.perRule;
+        // The sealed p must come from one model (D68): parallel runs that fell back to different
+        // models cannot be combined.
+        mixedModels = new Set(answers.filter((a) => a.verification.grounded).map((a) => a.model ?? "")).size > 1;
         break;
       }
       // Feed back the problems of the failing answer with the fewest of them.
@@ -276,6 +288,9 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     };
     if (rounds.every((r) => r.answered === 0)) return evidenceOnly("analyst returned no valid answer");
     if (!chosenRun) return evidenceOnly(`fewer than ${minPassingRuns(runs)} of ${runs} analyst runs passed verification, after one retry`);
+    if (mixedModels) return evidenceOnly("the passing analyst runs came from more than one model");
+    const model = chosenRun.model;
+    if (!model) return evidenceOnly("the analyst run names no model");
     const verification = chosenRun.verification;
     // What is published and what the skeptic sees: the chosen passing run's claims and summary,
     // with the sealed p (median of the passing runs) per rule.
@@ -286,12 +301,13 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     llmCalls++;
     const verdicts: SkepticOutput["verdicts"] = sk.ok ? sk.value.verdicts : [];
     if (!sk.ok) abstentions.push({ stage: "skeptic", reason: `skeptic failed (${sk.error})` });
-    return { set1, f1, analyst, verification, perRule, verdicts, firstPass, rounds, failedRuns, grounding0 };
+    return { set1, f1, analyst, verification, perRule, verdicts, firstPass, rounds, failedRuns, grounding0, model };
   };
   const constant = deps.forecaster === "constant";
   const fc = constant ? constantForecast() : await llmForecast();
   if ("card" in fc) return fc;
-  const { set1, f1, analyst, verification, perRule, verdicts, firstPass, rounds, failedRuns, grounding0 } = fc;
+  const { set1, f1, analyst, verification, perRule, verdicts, firstPass, rounds, failedRuns, grounding0, model } = fc;
+  const modelIdHash = modelIdHashHex(model);
 
   // 6. If any item is older than REFRESH_AFTER_MS, refresh every item and re-verify the same claims
   //    and numerals on the fresh copies (D41/D54); otherwise the verified set is fresh enough and
@@ -332,7 +348,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     rules.push({ rule, decision: call && gates.pass ? "call" : "no_call", p_bps: call?.p_bps ?? null, p_runs: pRuns, spread_bps: ens ? spreadBps : null, failures, skeptic: verdict ? { veto: verdict.veto, reason } : null });
     if (call && gates.pass) {
       const ruleId = RULES[rule];
-      calls.push({ rule, ruleId, pBps: call.p_bps, decidedAtMs, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, gates, pRuns, spreadBps });
+      calls.push({ rule, ruleId, pBps: call.p_bps, decidedAtMs, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, gates, pRuns, spreadBps, model, modelIdHash });
     } else {
       for (const f of failures) abstentions.push({ stage: `gate:${rule}`, reason: f });
     }
@@ -353,7 +369,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     generated_at: new Date(decidedAtMs).toISOString(),
     token_untrusted: untrustedOf(set2),
     status: calls.length ? "call" : v2.grounded ? "no_call" : "evidence_only",
-    ...(constant ? { model: `constant-${CONSTANT_P_BPS}` } : {}),
+    model,
     calls: calls.map((x) => ({ rule: x.rule, p_bps: x.pBps, p_runs: x.pRuns, spread_bps: x.spreadBps, t0: x.t0, horizon_ts: x.horizonTs, gates_ran: x.gates.ran, gates_passed: x.gates.passed })),
     rules,
     features: cardFeatures(f2, set2),

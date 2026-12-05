@@ -36,6 +36,8 @@ export interface ShadowReport {
   readonly candidates: { readonly cards: number; readonly by_status: Readonly<Record<string, number>> };
   readonly abstentions_by_stage: Readonly<Record<string, number>>;
   readonly top_gate_failures: readonly { reason: string; count: number }[];
+  /** Calls per producing model descriptor (D68 fallback chain); "(none)" for rows before D68. */
+  readonly calls_by_model: Readonly<Record<string, number>>;
   readonly llm: { readonly calls: number; readonly failures: number; readonly median_latency_ms: number | null; readonly by_purpose: Readonly<Record<string, number>> };
   /**
    * C2 first-pass grounding. Per analysis: round 1 had ≥ 2 passing runs. Per run: passing runs over
@@ -151,6 +153,8 @@ export function buildReport(db: Db, nowMs: number, source: "shadow" | "probe" = 
   for (const r of db.prepare(`SELECT stage, COUNT(*) AS n FROM abstentions WHERE at_ms >= ? GROUP BY stage`).all(since) as { stage: string; n: number }[]) stages[r.stage] = r.n;
   const gateFails = (db.prepare(`SELECT reason, COUNT(*) AS n FROM abstentions WHERE at_ms >= ? AND (stage LIKE 'gate:%' OR stage = 'universe') GROUP BY reason ORDER BY n DESC LIMIT 12`).all(since) as { reason: string; n: number }[]).map((r) => ({ reason: r.reason, count: r.n }));
 
+  const byModel: Record<string, number> = {};
+  for (const m of db.prepare(`SELECT COALESCE(model, '(none)') AS model, COUNT(*) AS n FROM shadow_calls WHERE source = ? AND decided_at * 1000 >= ? GROUP BY 1 ORDER BY 1`).all(source, since) as { model: string; n: number }[]) byModel[m.model] = m.n;
   const llmRows = db.prepare(`SELECT purpose, error, latency_ms FROM llm_log WHERE at_ms >= ?`).all(since) as { purpose: string; error: string | null; latency_ms: number }[];
   const lat = llmRows.filter((r) => r.error === null).map((r) => r.latency_ms).sort((a, b) => a - b);
   const byPurpose: Record<string, number> = {};
@@ -175,6 +179,7 @@ export function buildReport(db: Db, nowMs: number, source: "shadow" | "probe" = 
     candidates: { cards: cardsTotal, by_status: byStatus },
     abstentions_by_stage: stages,
     top_gate_failures: gateFails,
+    calls_by_model: byModel,
     llm: { calls: llmRows.length, failures: llmRows.filter((r) => r.error !== null).length, median_latency_ms: lat.length ? (lat[Math.floor(lat.length / 2)] ?? null) : null, by_purpose: byPurpose },
     grounding: {
       ...grounding,

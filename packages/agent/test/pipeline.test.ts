@@ -1,9 +1,9 @@
 // Agent pipeline on SYNTHETIC recorded evidence with a scripted model.
 import { afterEach, describe, expect, it } from "vitest";
-import { ALL_GATES_MASK, GATES } from "@tailcall/core";
+import { ALL_GATES_MASK, GATES, sha256Hex, utf8 } from "@tailcall/core";
 import type { ProviderRequest } from "@tailcall/data";
 import { harness, seedKeyStatus, type Harness } from "../../data/test/helpers.js";
-import { LlmClient, poolDetailBody, runPipeline, samplePools, SyntheticProvider, type AnalystOutput, type PipelineDeps, type SyntheticPool } from "../src/index.js";
+import { LlmClient, modelDescriptor, poolDetailBody, runPipeline, samplePools, SyntheticProvider, type AnalystOutput, type PipelineDeps, type SyntheticPool } from "../src/index.js";
 import { fakeLlm, type Reply, type Role, type Seen } from "./fakeLlm.js";
 
 let h: Harness | undefined;
@@ -31,7 +31,7 @@ const noVeto = { verdicts: [{ rule: "LP_HOLD_1H", veto: false, reason: "Evidence
 function setup(
   pool: SyntheticPool,
   handler: (role: Role, n: number, seen: Seen) => Reply,
-  opts: { overrides?: (req: ProviderRequest, n: number) => unknown; open?: boolean; llmDelayMs?: number; runs?: number } = {},
+  opts: { overrides?: (req: ProviderRequest, n: number) => unknown; open?: boolean; llmDelayMs?: number; runs?: number; models?: readonly string[] } = {},
 ): { deps: PipelineDeps; seen: Seen[]; requests: ProviderRequest[] } {
   let provider: SyntheticProvider | undefined;
   let n = 0;
@@ -45,7 +45,8 @@ function setup(
     h?.clock.advance(opts.llmDelayMs ?? 0);
     return handler(role, n, s);
   });
-  const llm = new LlmClient({ baseUrl: "https://llm.invalid/v1", model: "test-model", timeoutMs: 1000 }, "fake-llm-key-000000", fetch, h.clock);
+  const [model = "test-model", ...fallbacks] = opts.models ?? [];
+  const llm = new LlmClient({ baseUrl: "https://llm.invalid/v1", model, fallbacks, timeoutMs: 1000 }, "fake-llm-key-000000", fetch, h.clock);
   const hh = h;
   const deps: PipelineDeps = {
     evidence: { client: hh.client, store: hh.store },
@@ -279,6 +280,51 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
       expect(r.card.status).toBe("evidence_only");
       expect(r.card.grounding.rounds).toEqual([{ round: 1, answered: 1, passed: 0 }, { round: 2, answered: 1, passed: 0 }]);
     }
+  });
+
+  it("D68 chain: primary times out on HTTP 503, the fallback answers; the call records the fallback model and its hash", async () => {
+    const p = P();
+    const nemo = "nvidia/nemotron-3.5-lightning-30b-a3b";
+    const { deps, seen } = setup(p, (role, _n, s) => {
+      if (s.body["model"] === "primary/model") return { httpStatus: 503, text: "overloaded" };
+      return role === "planner" ? { requests: [] } : role === "analyst" ? goodAnalyst(p) : noVeto;
+    }, { models: ["primary/model", nemo] });
+    const r = await runPipeline(cand(p), deps);
+    expect(r.card.status).toBe("call");
+    const desc = modelDescriptor(nemo);
+    expect(desc).toBe('nvidia/nemotron-3.5-lightning-30b-a3b#{"chat_template_kwargs":{"enable_thinking":false}}');
+    for (const c of r.calls) {
+      expect(c.model).toBe(desc);
+      expect(c.modelIdHash).toBe(sha256Hex(utf8(desc)));
+    }
+    expect(r.card.model).toBe(desc);
+    // The session moved forward once: the primary was tried only by the first step.
+    expect(seen.map((x) => [x.role, x.body["model"]])).toEqual([["planner", "primary/model"], ["planner", nemo], ["analyst", nemo], ["skeptic", nemo]]);
+    // The registered options travel with the fallback model only.
+    expect(seen[1]?.body["chat_template_kwargs"]).toEqual({ enable_thinking: false });
+    expect(seen[0]?.body["chat_template_kwargs"]).toBeUndefined();
+  });
+
+  it("D68 chain: every model fails, so no call (the grounding gate fails)", async () => {
+    const p = P();
+    const { deps } = setup(p, () => ({ httpStatus: 429, text: "slow down" }), { models: ["a/one", "b/two"] });
+    const r = await runPipeline(cand(p), deps);
+    expect(r.calls).toHaveLength(0);
+    expect(r.card.status).toBe("evidence_only");
+    expect(r.abstentions.some((a) => a.reason.includes("all models failed"))).toBe(true);
+  });
+
+  it("D68 chain: parallel runs that passed on different models are not combined", async () => {
+    const p = P();
+    let analystOnA = 0;
+    const { deps } = setup(p, (role, _n, s) => {
+      if (role === "planner") return { requests: [] };
+      if (role === "analyst" && s.body["model"] === "a/one" && analystOnA++ === 0) return { httpStatus: 500, text: "boom" };
+      return role === "analyst" ? goodAnalyst(p) : noVeto;
+    }, { models: ["a/one", "b/two"], runs: 3 });
+    const r = await runPipeline(cand(p), deps);
+    expect(r.calls).toHaveLength(0);
+    expect(r.abstentions.some((a) => a.reason.includes("more than one model"))).toBe(true);
   });
 
   it("D67 probe: constant forecaster, no LLM call, p = 5000, LLM-dependent gates do not run", async () => {

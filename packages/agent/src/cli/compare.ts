@@ -11,14 +11,14 @@ import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { deriveSubKeys } from "@tailcall/core";
 import { CoingeckoClient, createLogger, CreditLedger, EvidenceStore, loadEnv, openDb, realClock, realRng, writeFileAtomic } from "@tailcall/data";
-import { analystSchema, ensembleRunsFrom, LlmClient, plannerSchema, skepticSchema, parseLlmConfig, runPipeline, samplePools, SyntheticProvider, type SyntheticPool } from "../index.js";
+import { analystSchema, ensembleRunsFrom, LlmClient, modelDescriptor, plannerSchema, skepticSchema, parseLlmConfig, runPipeline, samplePools, SyntheticProvider, type SyntheticPool } from "../index.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../../../..");
 const env = loadEnv(root, process.env);
 const RUNS = Number(process.env["COMPARE_RUNS"] ?? "6");
 const argv = process.argv.slice(2);
 const models = argv.flatMap((a, i) => (a === "--model" && argv[i + 1] ? [argv[i + 1] as string] : []));
-if (models.length === 0) models.push(env["LLM_MODEL"] ?? "");
+if (models.length === 0) models.push(...(env["LLM_MODELS"] ?? env["LLM_MODEL"] ?? "").split(",").map((m) => m.trim()));
 
 const q = (xs: number[], p: number): number | null => {
   if (!xs.length) return null;
@@ -34,7 +34,9 @@ for (const model of models) {
   // The configured id is used exactly as written: a malformed id fails here, loudly.
   let parsed: ReturnType<typeof parseLlmConfig>;
   try {
-    parsed = parseLlmConfig({ ...env, LLM_MODEL: model });
+    // One model at a time, no fallback: measures that model alone.
+    const { LLM_MODEL: _single, ...rest } = env;
+    parsed = parseLlmConfig({ ...rest, LLM_MODELS: model });
   } catch (e) {
     console.log(JSON.stringify({ model, config_error: e instanceof Error ? e.message : "error" }));
     continue;
@@ -54,7 +56,7 @@ for (const model of models) {
   });
   const strict = { http_status: probe.httpStatus, schema_valid: Answer.safeParse(probe.json).success, error: probe.error?.slice(0, 160) ?? null, latency_ms: probe.latencyMs };
   console.error(`${model}: strict json_schema ${JSON.stringify(strict)}`);
-  const out: Record<string, unknown> = { run_at: new Date().toISOString(), model, endpoint_host: new URL(config.baseUrl).host, strict_json_schema: strict };
+  const out: Record<string, unknown> = { run_at: new Date().toISOString(), model, descriptor: modelDescriptor(model), endpoint_host: new URL(config.baseUrl).host, strict_json_schema: strict };
 
   if (strict.http_status === 200) {
     const work = mkdtempSync(join(tmpdir(), "tailcall-compare-"));
