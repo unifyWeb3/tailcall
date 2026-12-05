@@ -26,8 +26,11 @@ export interface ShadowCallRow {
   readonly outcome: number | null;
   readonly code: string | null;
   readonly attempts: number;
-  readonly source: "shadow" | "dev";
+  readonly source: CallSource;
 }
+
+/** shadow: full pipeline; probe: constant forecaster (D67); dev: excluded from every report (D62). */
+export type CallSource = "shadow" | "probe" | "dev";
 
 export class ShadowDb {
   constructor(readonly db: Db) {}
@@ -120,12 +123,12 @@ export class ShadowDb {
     this.db.prepare(`INSERT INTO shadow_meta (k, v) VALUES ('grounding', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(JSON.stringify(g));
   }
 
-  insertCall(c: { pool: string; dex: string | null; ruleId: number; decidedAt: number; t0: number; horizonTs: number; pBps: number; pRuns: readonly number[]; spreadBps: number; gateBits: number; cardId: number }): boolean {
+  insertCall(c: { pool: string; dex: string | null; ruleId: number; decidedAt: number; t0: number; horizonTs: number; pBps: number; pRuns: readonly number[]; spreadBps: number; gateBits: number; cardId: number; source?: CallSource }): boolean {
     const r = this.db
       .prepare(
-        `INSERT OR IGNORE INTO shadow_calls (pool, dex, rule_id, decided_at, t0, horizon_ts, p_bps, p_runs, spread_bps, gate_bits, lp_dex_listed, card_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+        `INSERT OR IGNORE INTO shadow_calls (pool, dex, rule_id, decided_at, t0, horizon_ts, p_bps, p_runs, spread_bps, gate_bits, lp_dex_listed, card_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`,
       )
-      .run(c.pool, c.dex, c.ruleId, c.decidedAt, c.t0, c.horizonTs, c.pBps, JSON.stringify(c.pRuns), c.spreadBps, c.gateBits, c.cardId);
+      .run(c.pool, c.dex, c.ruleId, c.decidedAt, c.t0, c.horizonTs, c.pBps, JSON.stringify(c.pRuns), c.spreadBps, c.gateBits, c.cardId, c.source ?? "shadow");
     return r.changes === 1;
   }
 

@@ -25,6 +25,7 @@ export interface RuleAgg {
 }
 
 export interface ShadowReport {
+  readonly source: "shadow" | "probe";
   readonly generated_at: string;
   readonly shadow_started_at: string | null;
   readonly hours_running: number | null;
@@ -95,9 +96,10 @@ export function buildSpreadLedger(db: Db, nowMs: number): { v: 1; generated_at: 
   };
 }
 
-export function buildReport(db: Db, nowMs: number): ShadowReport {
-  // Everything below counts only the shadow run proper (D62): rows from the shadow clock start on,
-  // and calls with source = 'shadow' (not 'dev').
+/** `source`: 'shadow' (full pipeline, default) or 'probe' (constant forecaster, own database, D67). */
+export function buildReport(db: Db, nowMs: number, source: "shadow" | "probe" = "shadow"): ShadowReport {
+  // Everything below counts only the run proper (D62): rows from the clock start on, and calls of
+  // the given source (never 'dev').
   const startedMs = clockStart(db);
   const since = startedMs ?? 0;
   const hb = db.prepare(`SELECT at_ms, tick FROM heartbeat WHERE id = 1`).get() as { at_ms: number; tick: number } | undefined;
@@ -105,7 +107,7 @@ export function buildReport(db: Db, nowMs: number): ShadowReport {
   const rules: RuleAgg[] = [];
   for (const id of [1, 2]) {
     if (!isRuleId(id)) continue;
-    const rows = db.prepare(`SELECT status, outcome, code, p_bps, spread_bps FROM shadow_calls WHERE rule_id = ? AND source = 'shadow' AND decided_at * 1000 >= ?`).all(id, since) as { status: string; outcome: number | null; code: string | null; p_bps: number; spread_bps: number | null }[];
+    const rows = db.prepare(`SELECT status, outcome, code, p_bps, spread_bps FROM shadow_calls WHERE rule_id = ? AND source = ? AND decided_at * 1000 >= ?`).all(id, source, since) as { status: string; outcome: number | null; code: string | null; p_bps: number; spread_bps: number | null }[];
     const spreads = rows.map((r) => r.spread_bps).filter((x): x is number => x !== null).sort((a, b) => a - b);
     const resolved = rows.filter((r) => r.status === "RESOLVED");
     const yes = resolved.filter((r) => r.outcome === 1).length;
@@ -162,6 +164,7 @@ export function buildReport(db: Db, nowMs: number): ShadowReport {
   const key = db.prepare(`SELECT remaining, monthly_credit FROM key_status WHERE id = 1`).get() as { remaining: number; monthly_credit: number } | undefined;
 
   return {
+    source,
     generated_at: new Date(nowMs).toISOString(),
     shadow_started_at: startedMs === null ? null : new Date(startedMs).toISOString(),
     hours_running: startedMs === null ? null : Math.round(((nowMs - startedMs) / 3_600_000) * 100) / 100,

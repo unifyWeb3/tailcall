@@ -281,6 +281,36 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     }
   });
 
+  it("D67 probe: constant forecaster, no LLM call, p = 5000, LLM-dependent gates do not run", async () => {
+    const p = P();
+    const { deps, seen } = setup(p, () => {
+      throw new Error("no model call in probe mode");
+    });
+    const r = await runPipeline(cand(p), { ...deps, llm: null, forecaster: "constant" });
+    expect(seen).toHaveLength(0);
+    expect(r.llmCalls).toBe(0);
+    expect(r.card.status).toBe("call");
+    expect(r.card.model).toBe("constant-5000");
+    expect(r.card.narrative).toBeNull();
+    expect(r.calls.map((c) => [c.rule, c.pBps]).sort()).toEqual([["LP_HOLD_1H", 5000], ["NO_CRASH_1H", 5000]]);
+    const llmOnly = GATES.coverage | GATES.grounding | GATES.skeptic;
+    for (const c of r.calls) {
+      expect(c.gates.ran & llmOnly).toBe(0);
+      expect(c.gates.passed).toBe(c.gates.ran);
+      // Freshness, universe, completeness, headroom and dedupe still run.
+      expect(c.gates.ran & (GATES.freshness | GATES.universe | GATES.completeness | GATES.creditHeadroom | GATES.dedupe)).toBe(GATES.freshness | GATES.universe | GATES.completeness | GATES.creditHeadroom | GATES.dedupe);
+    }
+    expect(r.calls.find((c) => c.rule === "NO_CRASH_1H")!.gates.ran & GATES.referenceCandle).toBe(GATES.referenceCandle);
+  });
+
+  it("D67 probe: the same universe pre-gate still abstains", async () => {
+    const young = { ...P(), ageMin: 10 };
+    const { deps } = setup(young, () => ({}));
+    const r = await runPipeline(cand(young), { ...deps, llm: null, forecaster: "constant" });
+    expect(r.calls).toHaveLength(0);
+    expect(r.abstentions[0]?.stage).toBe("universe");
+  });
+
   it("skeptic veto blocks only the vetoed rule and its reason is stored", async () => {
     const p = P();
     const veto = { verdicts: [{ rule: "LP_HOLD_1H", veto: false, reason: "ok" }, { rule: "NO_CRASH_1H", veto: true, reason: "Sellers dominate the last hour." }] };

@@ -48,7 +48,7 @@ export interface CardClaim {
 export interface Card {
   readonly v: typeof CARD_VERSION;
   readonly data_label: "LIVE COINGECKO DATA" | "SYNTHETIC FIXTURE";
-  readonly mode: "shadow" | "live" | "sample";
+  readonly mode: "shadow" | "live" | "sample" | "probe";
   readonly generated_at: string;
   readonly prompt_version: string;
   readonly model: string | null;

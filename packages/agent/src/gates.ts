@@ -31,6 +31,11 @@ export interface GateInput {
   readonly hasOpenCall: boolean;
   /** null while the LP coverage list is not frozen (shadow mode): the gate does not run. */
   readonly lpDexListed: boolean | null;
+  /**
+   * false in probe mode (constant forecaster, D67): coverage, grounding and skeptic depend on the
+   * LLM, so they do not run and their bits stay clear in `ran`. Default true.
+   */
+  readonly llmGates?: boolean;
 }
 
 export interface GateResult {
@@ -91,9 +96,11 @@ export function evaluateGates(i: GateInput): GateResult {
   const missingBase = BASE_NAMES.filter((n) => !i.set.get(n)?.valid);
   const invalid = [...i.set.values()].filter((it) => !it.valid).map((it) => `${it.name}: ${it.issues[0] ?? "invalid"}`);
   gate("completeness", [...missingBase.map((n) => `${n} missing or invalid`), ...invalid.filter((s) => !missingBase.some((n) => s.startsWith(`${n}:`)))]);
-  gate("coverage", i.verifiedClaims >= MIN_VERIFIED_CLAIMS ? [] : [`fewer than ${MIN_VERIFIED_CLAIMS} verified claims`]);
-  gate("grounding", i.grounded ? [] : ["a claim or numeral failed verification"]);
-  gate("skeptic", i.skepticVeto === false ? [] : [i.skepticVeto === true ? "skeptic veto" : "skeptic did not return a verdict"]);
+  if (i.llmGates !== false) {
+    gate("coverage", i.verifiedClaims >= MIN_VERIFIED_CLAIMS ? [] : [`fewer than ${MIN_VERIFIED_CLAIMS} verified claims`]);
+    gate("grounding", i.grounded ? [] : ["a claim or numeral failed verification"]);
+    gate("skeptic", i.skepticVeto === false ? [] : [i.skepticVeto === true ? "skeptic veto" : "skeptic did not return a verdict"]);
+  }
   gate("creditHeadroom", i.headroom !== undefined && i.headroom >= CREDIT_HEADROOM_FLOOR ? [] : ["monthly credit headroom under 20% or unknown"]);
   gate("dedupe", i.hasOpenCall ? ["an open call exists for this pool and rule"] : []);
   if (i.rule === "NO_CRASH_1H") {

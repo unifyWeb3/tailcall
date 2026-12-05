@@ -57,8 +57,9 @@ async function lpHold(d: Deps, c: ShadowCallRow, signal?: AbortSignal): Promise<
     ended = cursor === null;
   }
   // Feeds the LP coverage list: per-DEX add/remove events seen (aggregates only). Calls marked
-  // source = 'dev' are resolved but do not feed the shadow aggregates (D62).
-  if (c.source === "shadow") d.sdb.recordLpEvents(c.dex, c.pool, keys, d.nowMs(), true);
+  // source = 'dev' are resolved but do not feed the aggregates (D62). Probe calls do (D67); the
+  // probe runs in its own database, so its counts never mix with the full shadow's.
+  if (c.source !== "dev") d.sdb.recordLpEvents(c.dex, c.pool, keys, d.nowMs(), true);
   return resolveLpHold(events, c.t0, c.horizon_ts, ended);
 }
 

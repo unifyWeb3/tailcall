@@ -13,7 +13,7 @@
     "check:no-any": "node scripts/check-no-any.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "probe": "tsx packages/data/src/cli/probe.ts",
+    "probe": "tsx apps/worker/src/main.ts --shadow --probe --daemon",
     "purge": "tsx packages/data/src/cli/purge.ts",
     "llm:smoke": "tsx packages/agent/src/cli/llm-smoke.ts",
     "worker": "tsx apps/worker/src/main.ts",
@@ -22,7 +22,8 @@
     "agent:samples": "tsx packages/agent/src/cli/samples.ts",
     "llm:injection": "tsx packages/agent/src/cli/injection.ts",
     "llm:compare": "tsx packages/agent/src/cli/compare.ts",
-    "shadow:clock-start": "tsx apps/worker/src/main.ts clock-start"
+    "shadow:clock-start": "tsx apps/worker/src/main.ts clock-start",
+    "probe:report": "tsx apps/worker/src/main.ts report --probe"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

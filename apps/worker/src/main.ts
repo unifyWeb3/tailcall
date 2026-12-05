@@ -28,14 +28,18 @@ function intEnv(name: string, def: number, min: number, max: number): number {
 }
 
 async function main(): Promise<number> {
-  const cfg = loadDataConfig(root, env);
+  // Probe mode (D67) keeps its own database, evidence cache, heartbeat and clock in data/probe/,
+  // so it never mixes with the full-pipeline shadow.
+  const probe = args.has("--probe");
+  const base = loadDataConfig(root, env);
+  const cfg = probe ? { ...base, dataDir: join(base.dataDir, "probe") } : base;
   const log = createLogger(cfg.secrets, undefined, env["LOG_LEVEL"] ?? "info");
   const rt = openRuntime(cfg, log);
   const sdb = new ShadowDb(rt.db);
   try {
     if (args.has("report")) {
-      const report = buildReport(rt.db, realClock.nowMs());
-      writeFileAtomic(join(cfg.dataDir, "shadow-report.json"), new TextEncoder().encode(`${JSON.stringify(report, null, 2)}\n`));
+      const report = buildReport(rt.db, realClock.nowMs(), probe ? "probe" : "shadow");
+      writeFileAtomic(join(cfg.dataDir, probe ? "probe-report.json" : "shadow-report.json"), new TextEncoder().encode(`${JSON.stringify(report, null, 2)}\n`));
       console.log(JSON.stringify(report, null, 2));
       return 0;
     }
@@ -64,7 +68,7 @@ async function main(): Promise<number> {
     }
 
     let llm: LlmClient | null = null;
-    try {
+    if (!probe) try {
       const { config, apiKey } = parseLlmConfig(env);
       llm = new LlmClient(config, apiKey, (u, i) => fetch(u, i), realClock, (x) => sdb.logLlm(realClock.nowMs(), x));
     } catch (e) {
@@ -79,6 +83,7 @@ async function main(): Promise<number> {
       scout: DEFAULT_SCOUT,
       llmMode: (env["LLM_JSON_MODE"] ?? "json_schema") as JsonMode,
       analystRuns: ensembleRunsFrom(env),
+      probe,
     };
     if (!["json_schema", "json_object", "prompt_only"].includes(tickCfg.llmMode)) throw new ConfigError("LLM_JSON_MODE must be json_schema, json_object or prompt_only");
     const tickSecs = intEnv("WORKER_TICK_SECONDS", 300, 30, 3600);
@@ -97,10 +102,10 @@ async function main(): Promise<number> {
 
     const writeSpreadLedger = (): void =>
       writeFileAtomic(join(root, "ledger", "shadow-spread.json"), new TextEncoder().encode(`${JSON.stringify(buildSpreadLedger(rt.db, realClock.nowMs()), null, 2)}\n`));
-    const deps = { rt, sdb, llm, clock: realClock, log, mode: once ? ("once" as const) : ("daemon" as const), seeded: seededRng };
+    const deps = { rt, sdb, llm, clock: realClock, log, mode: once ? ("once" as const) : ("daemon" as const), seeded: seededRng, probe };
     if (once) {
       const s = await shadowTick(deps, tickCfg, stop.signal);
-      writeSpreadLedger();
+      if (!probe) writeSpreadLedger();
       console.log(JSON.stringify(s));
       writeFileSync(join(cfg.dataDir, "last-tick.json"), `${JSON.stringify(s)}\n`, { mode: 0o600 });
       return 0;
@@ -112,7 +117,7 @@ async function main(): Promise<number> {
         const started = realClock.nowMs();
         try {
           const s = await shadowTick(deps, tickCfg, stop.signal);
-          writeSpreadLedger();
+          if (!probe) writeSpreadLedger();
           log.info(s, "tick done");
         } catch (e) {
           if (stop.signal.aborted) break;

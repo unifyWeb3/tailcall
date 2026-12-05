@@ -279,4 +279,27 @@ describe("shadow runner (synthetic)", () => {
     const keysOf = (o: unknown): string[] => (o !== null && typeof o === "object" ? Object.entries(o).flatMap(([k, v]) => [k, ...keysOf(v)]) : []);
     for (const l of all) for (const k of keysOf(JSON.parse(l))) expect(allowed.has(k), `${k} in ${l.slice(0, 120)}`).toBe(true);
   });
+
+  it("D67 probe tick: constant forecaster, no LLM, calls tagged probe, separate probe report", async () => {
+    const world: World = { pool: pool(), ohlcvStatus: 200, crashLow: 0.0001, lpPages: [[{ kind: "remove", usd: "100", dt: 600 }, { kind: "add", usd: "900", dt: 300 }]] };
+    const { rt, sdb, t } = setup(world);
+    const deps = { rt, sdb, llm: null, clock: h!.clock, log: quiet, mode: "once" as const, seeded: seededRng, probe: true };
+    const s1 = await shadowTick(deps, { ...cfg, probe: true });
+    expect(s1).toMatchObject({ analysed: 1, calls: 2, errors: 0 });
+    const rows = h!.db.prepare(`SELECT rule_id, p_bps, source FROM shadow_calls ORDER BY rule_id`).all();
+    expect(rows).toEqual([{ rule_id: 1, p_bps: 5000, source: "probe" }, { rule_id: 2, p_bps: 5000, source: "probe" }]);
+    expect(h!.db.prepare(`SELECT mode FROM heartbeat`).get()).toEqual({ mode: "probe-once" });
+    const calls = h!.db.prepare(`SELECT t0, horizon_ts FROM shadow_calls`).all() as { t0: number; horizon_ts: number }[];
+    t.t0 = calls[0]?.t0;
+    h!.clock.advance(((calls[0]?.horizon_ts ?? 0) + 600) * 1000 - h!.clock.nowMs());
+    await shadowTick(deps, { ...cfg, probe: true, maxCandidates: 0 });
+    const probe = buildReport(h!.db, h!.clock.nowMs(), "probe");
+    expect(probe.source).toBe("probe");
+    expect(probe.rules.find((r) => r.rule === "LP_HOLD_1H")).toMatchObject({ calls: 1, resolved: 1, yes: 1, mean_p_bps: 5000 });
+    expect(probe.rules.find((r) => r.rule === "NO_CRASH_1H")).toMatchObject({ calls: 1, resolved: 1, yes: 0 });
+    expect(probe.lp_coverage).toEqual([{ dex: "synthetic-dex", pools_checked: 1, add_events: 1, remove_events: 1, both_seen: true }]);
+    expect(probe.llm.calls).toBe(0);
+    // The full-shadow report of the same database counts none of them.
+    for (const r of buildReport(h!.db, h!.clock.nowMs()).rules) expect(r.calls).toBe(0);
+  });
 });

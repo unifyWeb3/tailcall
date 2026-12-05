@@ -18,6 +18,8 @@ export interface TickConfig {
   readonly llmMode: JsonMode;
   /** Parallel analyst runs per round (ENSEMBLE_RUNS, default 1; D60). */
   readonly analystRuns?: number;
+  /** Probe mode (D67): constant forecaster, calls tagged source = 'probe'. */
+  readonly probe?: boolean;
 }
 
 export interface TickDeps {
@@ -27,6 +29,8 @@ export interface TickDeps {
   readonly clock: Clock;
   readonly log: Logger;
   readonly mode: "once" | "daemon";
+  /** Probe mode: the heartbeat says probe-<mode>. */
+  readonly probe?: boolean;
   /** Builds the RNG for the candidate order from the tick's seed (default: seededRng). */
   readonly seeded: (seed: number) => Rng;
 }
@@ -48,7 +52,7 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
   const now = (): number => clock.nowMs();
   const startedMs = now();
   sdb.setMetaOnce("started_at_ms", String(startedMs));
-  const tick = sdb.heartbeat(startedMs, `shadow-${d.mode}`);
+  const tick = sdb.heartbeat(startedMs, `${d.probe ? "probe" : "shadow"}-${d.mode}`);
   const orderSeed = orderSeedOf(startedMs);
 
   const files = rt.store.purge();
@@ -90,7 +94,8 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
           llmMode: cfg.llmMode,
           clock,
           rules: cfg.rules,
-          mode: "shadow",
+          mode: cfg.probe ? "probe" : "shadow",
+          ...(cfg.probe ? { forecaster: "constant" as const } : {}),
           dataLabel: "LIVE COINGECKO DATA",
           headroom: () => rt.credits.headroom(),
           hasOpenCall: (pool, rule) => sdb.hasOpenCall(pool, RULES[rule]),
@@ -103,7 +108,7 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
         if (r.firstPassGrounded !== null) sdb.countGrounding(r.firstPassGrounded, r.rounds[0]);
         for (const a of r.abstentions) sdb.abstain(now(), a.stage, a.reason);
         for (const call of r.calls) {
-          if (sdb.insertCall({ pool: c.pool, dex: c.dex, ruleId: call.ruleId, decidedAt: Math.floor(call.decidedAtMs / 1000), t0: call.t0, horizonTs: call.horizonTs, pBps: call.pBps, pRuns: call.pRuns, spreadBps: call.spreadBps, gateBits: call.gates.passed, cardId })) calls++;
+          if (sdb.insertCall({ pool: c.pool, dex: c.dex, ruleId: call.ruleId, decidedAt: Math.floor(call.decidedAtMs / 1000), t0: call.t0, horizonTs: call.horizonTs, pBps: call.pBps, pRuns: call.pRuns, spreadBps: call.spreadBps, gateBits: call.gates.passed, cardId, source: cfg.probe ? "probe" : "shadow" })) calls++;
         }
         // Failed analyst runs: counted here and kept in llm_log (purged at 24 h); never on the card.
         log.info({ status: r.card.status, calls: r.calls.length, llmCalls: r.llmCalls, failedRuns: r.failedRuns.length }, "candidate analysed");
