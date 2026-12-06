@@ -1,0 +1,11 @@
+{
+  "run_at": "2026-12-05T18:47:41.966Z",
+  "model": "z-ai/glm-5.3-flash",
+  "endpoint_host": "integrate.api.nvidia.com",
+  "strict_json_schema": {
+    "http_status": null,
+    "schema_valid": false,
+    "error": "timeout",
+    "latency_ms": 90006
+  }
+}
