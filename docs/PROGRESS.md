@@ -201,3 +201,35 @@ Bold: over the 900-minute budget. To Dec 15 12:00 only: 1,540 / 1,421 at the mea
 - `liquidity_events` returned HTTP 400 for both fluxbeam pools tried and 200 for all 9 pumpswap
   pools; the completeness gate blocked those candidates (input for the LP coverage list).
 - Ticks recorded 4 shadow calls under D57 (passing-run spreads 0, 0, 500, 0 bps).
+
+## Shadow restart, probe shadow and fallback chain (2026-12-05/06)
+
+### Clocks
+
+- **Full-pipeline shadow clock start: 2026-12-05T19:04:51.427Z** (`pnpm shadow:clock-start`; the
+  previous clock, 01:10:48Z, and its counters were saved by the command). The old daemon (no LLM,
+  older code) was stopped with SIGTERM at 19:04:22Z. New daemon started 19:04:56Z on commit
+  `2319ef5`, with `LLM_MODELS` = the D68 chain. The ≥ 24 h full-pipeline shadow runs from this
+  clock start.
+- **Probe shadow (D67)** started 2026-12-05T18:56:21Z in `data/probe/`, restarted on the D68 code
+  at 19:05:34Z. Its first tick (18:56) made 6 probe calls, recorded without a model column (they
+  predate migration 6).
+- **Gap:** the machine was suspended from about 19:12Z on 2026-12-05 to 03:25Z on 2026-12-06. No
+  tick ran in that window, in either shadow. The 24 h count must allow for it.
+- Payload purge: `pnpm purge --all` at 18:53Z on 2026-12-05 (897 files, 931 rows, 108 cards,
+  56 transcripts), before the 20:59Z deadline of the cached `/key` payload.
+
+### M4 requirement: circuit breakers in a one-tick-per-process worker (D69)
+
+Limitation: breakers live in memory, so each `--once` process starts with every model closed. With
+a down primary, every LLM call in every tick would wait 45 s before falling back. Requirement for
+M4, already implemented in `--once` (`onceGuards` in apps/worker/src/tick.ts):
+
+1. Persist the breaker state (model, failures, state, open_until; no secrets) in the tick-state
+   branch and restore it each tick; a half-open probe after the cooldown.
+2. Start each tick with an 8 s health probe per model; abstain fast (no scouting) if all fail.
+3. A 4-minute wall-clock budget per tick, after which no new candidate starts.
+
+Still for M4: the workflow sets `TICK_STATE_DIR` to its tick-state checkout and commits
+`llm-breakers.json` there. Open point: the 10-minute cooldown is shorter than the 13-minute tick
+interval.

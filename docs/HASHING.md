@@ -67,7 +67,7 @@ instead of creating a second call. `window_start` = `t0`.
 | 42 | 8 | horizon_ts, i64 LE: t0 + the rule's horizon |
 | 50 | 2 | p_bps, u16 LE: probability of YES, 100..9900 |
 | 52 | 4 | threshold_param, u32 LE: must equal the rule's registered value; unit set by rule_id |
-| 56 | 32 | model_id_hash: sha256 of our model descriptor string (not Coingecko data) |
+| 56 | 32 | model_id_hash: sha256 of the UTF-8 bytes of our model descriptor string: the model id, plus `#` and the canonical JSON of its fixed request options when it has some (D68, docs/CLAIM_LEDGER_ADDENDUM_2026-12-05-model-chain.md). Not Coingecko data |
 | 88 | 2 | gate_bits, u16 LE: gates that ran and passed (`packages/core/src/rules.ts`) |
 | 90 | 1 | claim_count, 0..8 |
 | 91 | 8 | claim template ids (ours), u8 each, strictly ascending, 1..255, zero-padded |

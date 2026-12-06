@@ -22,7 +22,8 @@ then and must be re-run at flip time.
 - [ ] No key in any Actions run log, artifact or cache from the private period. Existing runs
       (`gh run list --limit 100`): 1 run so far (ci, workflow_dispatch, 2026-12-04, failed). Review
       its log, then delete every private-period run whose log you have not read
-      (`gh run delete <id>`): run logs become public with the repository.
+      (`gh run delete <id>`): run logs become public with the repository. The human deletes the
+      Dec 4 run (ruling 2026-12-05).
 - [ ] No secret in issue, pull request or commit comments, releases, wiki or Pages (none exist
       as of 2026-12-05; re-check).
 - [ ] Commit author and committer emails are GitHub noreply addresses.
@@ -59,15 +60,15 @@ git. Synthetic fixtures (made-up numbers, `Synth…`/`Synthetic…` addresses) a
       and publishes at flip time.
 - [ ] "Lineage" (build prompt section 13): the three earlier repos plus the Precall and Hindsight
       ideas, with links, stated as patterns only; anything ported from memory of those designs is
-      named here.
+      named here. ✔ Draft 2026-12-05; open: the Hindsight line (marked TODO in the README).
 - [ ] "How CoinGecko is used", "How Solana is used", "Limitations", setup with `.env.example`,
       and the run modes. Honest about how the worker runs (Actions ticks; no claimed uptime).
 - [ ] docs/ATTRIBUTION_AUDIT.md re-run for every surface that exists at flip time.
 
 ## 4. Licence
 
-- [ ] Add a `LICENSE` file (the choice of licence is yours; MIT or Apache-2.0 are common). It
-      covers our code only, not CoinGecko data or brand; say so in the README.
+- [ ] `LICENSE`: MIT (ruling 2026-12-05). It covers our code only, not CoinGecko data or brand;
+      the README says so. ✔ 2026-12-05 (copyright holder "unifyWeb3": change it if you prefer).
 
 ## 5. No copied code
 
@@ -86,16 +87,19 @@ git. Synthetic fixtures (made-up numbers, `Synth…`/`Synthetic…` addresses) a
       never overlap and a running tick is never killed mid-transaction.
 - [ ] Every `uses:` is pinned to a full-length commit SHA, with the tag in a comment. Today
       `ci.yml` uses tags (`actions/checkout@v4`, `pnpm/action-setup@v4`, `actions/setup-node@v4`):
-      pin them before the flip.
+      pin them before the flip. ✔ 2026-12-05: pinned to the commits `v4` pointed to (checkout
+      v4.4.0, pnpm/action-setup v4.3.0, setup-node v4.4.0); checkout also has
+      `persist-credentials: false`.
 - [ ] No secret is echoed: secrets reach steps only as `env:` on the step that needs them; no
       `set -x`, no `echo $SECRET`, no secret in `run:` command lines or in `with:` of third-party
       actions; the D63 test (no CoinGecko value in tick output) passes.
 - [ ] Tick state commits go to a dedicated branch (for example `tick-state`), never to `main`.
       `main` changes only through reviewed pull requests.
-- [ ] Remove the stale comment in `ci.yml` ("The repo is private until submission…").
-- [ ] Fork pull requests get no repository secrets, so the exact-value scan in `ci.yml` fails
-      closed for outside contributors. Decide: keep (a maintainer re-runs it on a branch) or run
-      only the pattern scan when secrets are absent.
+- [ ] Remove the stale comment in `ci.yml` ("The repo is private until submission…"). ✔ 2026-12-05.
+- [ ] Fork pull requests get no repository secrets: they run the pattern-only secret scan (ruling
+      2026-12-05). ✔ 2026-12-05: a `FORK_PR` step sets `SECRET_SCAN_ALLOW_NO_VALUES=1` and passes no
+      secret; same-repository PRs and manual runs keep the fail-closed exact-value scan. Checked in
+      a clean clone without `.env`: no flag exits 1, fork mode exits 0.
 - [ ] Note: scheduled workflows run from the default branch; the tick workflow file lives on
       `main` and checks out the state branch.
 
