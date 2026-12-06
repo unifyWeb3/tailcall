@@ -23,7 +23,8 @@
     "llm:injection": "tsx packages/agent/src/cli/injection.ts",
     "llm:compare": "tsx packages/agent/src/cli/compare.ts",
     "shadow:clock-start": "tsx apps/worker/src/main.ts clock-start",
-    "probe:report": "tsx apps/worker/src/main.ts report --probe"
+    "probe:report": "tsx apps/worker/src/main.ts report --probe",
+    "data:report": "tsx apps/worker/src/main.ts data-report"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

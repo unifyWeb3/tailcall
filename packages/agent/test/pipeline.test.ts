@@ -327,6 +327,21 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     expect(r.abstentions.some((a) => a.reason.includes("more than one model"))).toBe(true);
   });
 
+  it("D70 calibration: off by default (sealed = raw, B1 still logged); with K = 0.5 the sealed p moves halfway to B1", async () => {
+    const p = P();
+    const handler = (role: string) => (role === "planner" ? { requests: [] } : role === "analyst" ? goodAnalyst(p) : noVeto);
+    const off = setup(p, handler);
+    const r0 = await runPipeline(cand(p), { ...off.deps, b1Bps: () => 6000 });
+    const lp0 = r0.calls.find((c) => c.rule === "LP_HOLD_1H");
+    expect(lp0).toMatchObject({ pBps: 8200, rawPBps: 8200, b1Bps: 6000, calibrationKE4: 10_000 });
+    reset();
+    const on = setup(p, handler);
+    const r1 = await runPipeline(cand(p), { ...on.deps, calibrationKE4: 5000, b1Bps: (rule) => (rule === "LP_HOLD_1H" ? 6000 : 9900) });
+    expect(r1.calls.find((c) => c.rule === "LP_HOLD_1H")).toMatchObject({ pBps: 7100, rawPBps: 8200, b1Bps: 6000 });
+    expect(r1.calls.find((c) => c.rule === "NO_CRASH_1H")).toMatchObject({ pBps: 9500, rawPBps: 9100, b1Bps: 9900 });
+    expect(r1.card.calls.find((c) => c.rule === "LP_HOLD_1H")).toMatchObject({ p_bps: 7100, raw_p_bps: 8200 });
+  });
+
   it("D67 probe: constant forecaster, no LLM call, p = 5000, LLM-dependent gates do not run", async () => {
     const p = P();
     const { deps, seen } = setup(p, () => {

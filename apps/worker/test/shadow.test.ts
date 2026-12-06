@@ -7,6 +7,7 @@ import { LLM_BREAKER_COOLDOWN_MS, LLM_BREAKER_THRESHOLD, LLM_HEALTH_TIMEOUT_MS, 
 import { harness, seedKeyStatus, type Harness } from "../../../packages/data/test/helpers.js";
 import { fakeLlm } from "../../../packages/agent/test/fakeLlm.js";
 import { buildReport, buildSpreadLedger } from "../src/report.js";
+import { buildDataReport, dataReportMarkdown, wilson } from "../src/dataReport.js";
 import { DEFAULT_SCOUT, orderSeedOf, seededShuffle } from "../src/scout.js";
 import { ShadowDb } from "../src/shadowDb.js";
 import { ONCE_TICK_BUDGET_MS, shadowTick, type TickConfig } from "../src/tick.js";
@@ -410,6 +411,55 @@ describe("shadow runner (synthetic)", () => {
       const s = await shadowTick({ rt, sdb, llm, clock: h!.clock, log: quiet, mode: "daemon", seeded: seededRng }, cfg);
       expect(s.health).toBeUndefined();
       expect(h!.db.prepare(`SELECT COUNT(*) AS n FROM llm_log WHERE purpose = 'health'`).get()).toEqual({ n: 0 });
+    });
+  });
+
+  describe("D70/D71 raw p, scout funnel and the data report", () => {
+    it("logs raw p and B1 per call and in the ledger; the funnel counts a pool failing only the reserve floor", async () => {
+      const world: World = { pool: pool(), ohlcvStatus: 200, crashLow: 0.0001, lpPages: [[{ kind: "remove", usd: "100", dt: 600 }, { kind: "add", usd: "900", dt: 300 }]] };
+      const { rt, sdb, llm, t } = setup(world);
+      const deps = { rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once" as const, seeded: seededRng };
+      await shadowTick(deps, cfg);
+      expect(h!.db.prepare(`SELECT rule_id, p_bps, raw_p_bps, b1_bps FROM shadow_calls ORDER BY rule_id`).all()).toEqual([
+        { rule_id: 1, p_bps: 8000, raw_p_bps: 8000, b1_bps: 5000 },
+        { rule_id: 2, p_bps: 9000, raw_p_bps: 9000, b1_bps: 5000 },
+      ]);
+      const ledger = buildSpreadLedger(h!.db, h!.clock.nowMs()).calls as { raw_p_bps: number; b1_bps: number; p_bps: number; model: string }[];
+      expect(ledger.map((c) => [c.raw_p_bps, c.b1_bps, c.p_bps, c.model]).sort()).toEqual([[8000, 5000, 8000, "test-model"], [9000, 5000, 9000, "test-model"]]);
+      const f1 = Object.fromEntries((h!.db.prepare(`SELECT key, n FROM funnel`).all() as { key: string; n: number }[]).map((r) => [r.key, r.n]));
+      expect(f1).toMatchObject({ listed: 1, due: 1, checked: 1, prefilter_pass: 1, cap_dropped: 0 });
+
+      // After both resolve, B1 for the next LP_HOLD call is that rule's YES share (1 of 1, clamped).
+      const calls = h!.db.prepare(`SELECT t0, horizon_ts FROM shadow_calls`).all() as { t0: number; horizon_ts: number }[];
+      t.t0 = calls[0]?.t0;
+      h!.clock.advance(((calls[0]?.horizon_ts ?? 0) + 600) * 1000 - h!.clock.nowMs());
+      // The pool now holds a reserve between 5,000 and 10,000: it fails only the reserve floor.
+      world.pool = { ...world.pool, reserveUsd: "7000" };
+      await shadowTick(deps, cfg);
+      // LP_HOLD resolved YES (1 of 1 → 9900 after the clamp); NO_CRASH resolved NO (0 of 1 → 100).
+      expect(sdb.b1Bps(1, "shadow")).toBe(9900);
+      expect(sdb.b1Bps(2, "shadow")).toBe(100);
+      const f2 = h!.db.prepare(`SELECT key, SUM(n) AS n FROM funnel WHERE key LIKE 'only:%' OR key LIKE 'pass_if:%' OR key LIKE 'fail:%' GROUP BY key ORDER BY key`).all();
+      expect(f2).toEqual([{ key: "fail:reserve", n: 1 }, { key: "only:reserve", n: 1 }, { key: "pass_if:reserve>=5000", n: 1 }]);
+
+      const r = buildDataReport({ shadow: h!.db, probe: null }, h!.clock.nowMs());
+      const s0 = r.sections[0]!;
+      expect(s0.source).toBe("shadow");
+      expect(s0.base_rates.find((b) => b.rule === "LP_HOLD_1H")).toMatchObject({ resolved: 1, yes: 1, base_rate_yes: 1, void_rate: 0, wilson95: { lo: 0.2065, hi: 1 } });
+      expect(s0.calibration.find((c) => c.rule === "LP_HOLD_1H")?.buckets).toEqual([{ bucket: "8000-8999", n: 1, yes: 1, mean_raw_p_bps: 8000, observed_yes: 1, wilson95: { lo: 0.2065, hi: 1 } }]);
+      expect(s0.threshold_check.every((x) => !x.triggered && x.note.startsWith("not checkable"))).toBe(true);
+      expect(s0.projection.every((p) => p.below_target)).toBe(true);
+      // Aggregates only: no pool address, token address or market value leaves the database.
+      const out = JSON.stringify(r) + dataReportMarkdown(r);
+      for (const banned of [world.pool.pool, world.pool.baseToken, "48300", "7000.0"]) expect(out).not.toContain(banned);
+    });
+
+    it("Wilson 95% intervals match reference values", () => {
+      expect(wilson(0, 0)).toBeNull();
+      expect(wilson(5, 10)).toEqual({ lo: 0.2366, hi: 0.7634 });
+      expect(wilson(0, 10)).toEqual({ lo: 0, hi: 0.2775 });
+      expect(wilson(3, 3)).toEqual({ lo: 0.4385, hi: 1 });
+      expect(wilson(30, 30)).toEqual({ lo: 0.8865, hi: 1 });
     });
   });
 });

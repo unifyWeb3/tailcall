@@ -148,6 +148,18 @@ const MIGRATIONS: readonly string[] = [
   // (the call's model_id_hash). NULL for rows written before the chain existed.
   `ALTER TABLE shadow_calls ADD COLUMN model TEXT;
    ALTER TABLE shadow_calls ADD COLUMN model_id_hash TEXT;`,
+  // Calibration (D70): the raw p before CALIBRATION_K and the B1 used, next to the sealed p_bps.
+  // NULL raw_p_bps on older rows means raw = sealed (K was 1). Scout funnel (D71): aggregate counts
+  // per tick of why pools did not become candidates. Counts only: no pool id, no Coingecko value.
+  `ALTER TABLE shadow_calls ADD COLUMN raw_p_bps INTEGER;
+   ALTER TABLE shadow_calls ADD COLUMN b1_bps INTEGER;
+   CREATE TABLE funnel (
+     tick INTEGER NOT NULL,
+     at_ms INTEGER NOT NULL,
+     key TEXT NOT NULL,
+     n INTEGER NOT NULL,
+     PRIMARY KEY (tick, key)
+   );`,
 ];
 
 /**

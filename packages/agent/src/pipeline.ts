@@ -11,6 +11,7 @@ import { featurize, scalarAt, type Feature } from "./featurizer.js";
 import { evaluateGates, universeFailures, type GateResult } from "./gates.js";
 import type { JsonMode, LlmClient } from "./llm.js";
 import { modelIdHashHex } from "./models.js";
+import { calibrate, CALIBRATION_K_OFF_E4 } from "./calibration.js";
 import { combineRuns, DEFAULT_ENSEMBLE_RUNS, minPassingRuns, type AnalystRun, type RuleEnsemble } from "./ensemble.js";
 import { analystSchema, plannerSchema, skepticSchema, type AnalystOutput, type RuleName, type SkepticOutput } from "./llmSchemas.js";
 import { analystPrompt, plannerPrompt, PROMPT_VERSION, skepticPrompt } from "./prompts.js";
@@ -39,6 +40,10 @@ export interface CallDecision {
   /** Descriptor of the model that produced the sealed p, and its sha256 (model_id_hash, D68). */
   readonly model: string;
   readonly modelIdHash: string;
+  /** D70: the analyst's p before calibration, the B1 used, and K (1e-4 units). pBps is sealed. */
+  readonly rawPBps: number;
+  readonly b1Bps: number;
+  readonly calibrationKE4: number;
 }
 
 export interface Abstention {
@@ -53,6 +58,10 @@ export interface PipelineDeps {
   readonly clock: Clock;
   readonly rules: readonly RuleName[];
   readonly mode: Card["mode"];
+  /** CALIBRATION_K in 1e-4 units (D70); default 10000 = off. Not applied in probe mode. */
+  readonly calibrationKE4?: number;
+  /** B1 for the rule at decision time (D70); default 5000. Logged with every call. */
+  readonly b1Bps?: (rule: RuleName) => number;
   /** "constant": probe mode (D67), p = CONSTANT_P_BPS for every rule, no LLM. Default "llm". */
   readonly forecaster?: "llm" | "constant";
   /** Parallel analyst runs per round (ENSEMBLE_RUNS; default 1, D60). */
@@ -348,7 +357,11 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     rules.push({ rule, decision: call && gates.pass ? "call" : "no_call", p_bps: call?.p_bps ?? null, p_runs: pRuns, spread_bps: ens ? spreadBps : null, failures, skeptic: verdict ? { veto: verdict.veto, reason } : null });
     if (call && gates.pass) {
       const ruleId = RULES[rule];
-      calls.push({ rule, ruleId, pBps: call.p_bps, decidedAtMs, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, gates, pRuns, spreadBps, model, modelIdHash });
+      const kE4 = constant ? CALIBRATION_K_OFF_E4 : (deps.calibrationKE4 ?? CALIBRATION_K_OFF_E4);
+      // B1 is logged even while calibration is off, so the effect of a K can be recomputed later.
+      const b1 = deps.b1Bps?.(rule) ?? 5000;
+      const sealedP = calibrate(call.p_bps, b1, kE4);
+      calls.push({ rule, ruleId, pBps: sealedP, decidedAtMs, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, gates, pRuns, spreadBps, model, modelIdHash, rawPBps: call.p_bps, b1Bps: b1, calibrationKE4: kE4 });
     } else {
       for (const f of failures) abstentions.push({ stage: `gate:${rule}`, reason: f });
     }
@@ -370,7 +383,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     token_untrusted: untrustedOf(set2),
     status: calls.length ? "call" : v2.grounded ? "no_call" : "evidence_only",
     model,
-    calls: calls.map((x) => ({ rule: x.rule, p_bps: x.pBps, p_runs: x.pRuns, spread_bps: x.spreadBps, t0: x.t0, horizon_ts: x.horizonTs, gates_ran: x.gates.ran, gates_passed: x.gates.passed })),
+    calls: calls.map((x) => ({ rule: x.rule, p_bps: x.pBps, raw_p_bps: x.rawPBps, p_runs: x.pRuns, spread_bps: x.spreadBps, t0: x.t0, horizon_ts: x.horizonTs, gates_ran: x.gates.ran, gates_passed: x.gates.passed })),
     rules,
     features: cardFeatures(f2, set2),
     narrative: v2.grounded && !constant ? { summary: analyst.summary, claims } : null,

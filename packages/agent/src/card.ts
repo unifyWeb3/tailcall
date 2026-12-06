@@ -10,8 +10,10 @@ export const CARD_VERSION = 2;
 
 export interface CardCall {
   readonly rule: RuleName;
-  /** Median of the analyst runs. */
+  /** The sealed p: the raw p after CALIBRATION_K (D70); equal to raw_p_bps while K = 1. */
   readonly p_bps: number;
+  /** Median of the verifier-passing analyst runs, before calibration. */
+  readonly raw_p_bps: number;
   readonly p_runs: readonly number[];
   readonly spread_bps: number;
   readonly t0: number;

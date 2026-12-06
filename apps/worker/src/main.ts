@@ -4,12 +4,13 @@
 //   worker report              print the aggregates-only shadow report
 // Only shadow mode exists until M4 adds the outbox and chain writes; without --shadow the worker
 // refuses to start. SIGTERM/SIGINT abort in-flight I/O and exit within 10 s.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError } from "@tailcall/core";
-import { createLogger, loadDataConfig, loadEnv, openRuntime, realClock, seededRng, writeFileAtomic } from "@tailcall/data";
-import { ensembleRunsFrom, LlmClient, parseLlmConfig, RULE_NAMES, type JsonMode } from "@tailcall/agent";
+import { createLogger, loadDataConfig, loadEnv, openDb, openRuntime, realClock, seededRng, writeFileAtomic } from "@tailcall/data";
+import { calibrationKFrom, ensembleRunsFrom, LlmClient, parseLlmConfig, RULE_NAMES, type JsonMode } from "@tailcall/agent";
+import { buildDataReport, dataReportMarkdown } from "./dataReport.js";
 import { buildReport, buildSpreadLedger } from "./report.js";
 import { DEFAULT_SCOUT } from "./scout.js";
 import { ShadowDb } from "./shadowDb.js";
@@ -41,6 +42,24 @@ async function main(): Promise<number> {
       const report = buildReport(rt.db, realClock.nowMs(), probe ? "probe" : "shadow");
       writeFileAtomic(join(cfg.dataDir, probe ? "probe-report.json" : "shadow-report.json"), new TextEncoder().encode(`${JSON.stringify(report, null, 2)}\n`));
       console.log(JSON.stringify(report, null, 2));
+      return 0;
+    }
+    if (args.has("data-report")) {
+      // Aggregates only (D71): both shadows, written under data/reports/ (not committed).
+      const probePath = join(base.dataDir, "probe", "tailcall.db");
+      const probeDb = existsSync(probePath) ? openDb(probePath) : null;
+      try {
+        const r = buildDataReport({ shadow: rt.db, probe: probeDb }, realClock.nowMs());
+        const dir = join(base.dataDir, "reports");
+        mkdirSync(dir, { recursive: true, mode: 0o700 });
+        const stamp = r.generated_at.slice(0, 16).replace(/[:]/g, "");
+        const md = dataReportMarkdown(r);
+        writeFileAtomic(join(dir, `data-report-${stamp}Z.json`), new TextEncoder().encode(`${JSON.stringify(r, null, 2)}\n`));
+        writeFileAtomic(join(dir, `data-report-${stamp}Z.md`), new TextEncoder().encode(md));
+        console.log(md);
+      } finally {
+        probeDb?.close();
+      }
       return 0;
     }
     if (args.has("clock-start")) {
@@ -83,6 +102,8 @@ async function main(): Promise<number> {
       scout: DEFAULT_SCOUT,
       llmMode: (env["LLM_JSON_MODE"] ?? "json_schema") as JsonMode,
       analystRuns: ensembleRunsFrom(env),
+      // D70: off unless CALIBRATION_K is set; a malformed value refuses to start.
+      calibrationKE4: calibrationKFrom(env),
       probe,
     };
     if (!["json_schema", "json_object", "prompt_only"].includes(tickCfg.llmMode)) throw new ConfigError("LLM_JSON_MODE must be json_schema, json_object or prompt_only");

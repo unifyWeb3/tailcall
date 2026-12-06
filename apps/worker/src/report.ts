@@ -59,7 +59,7 @@ export interface ShadowReport {
 const r4 = (x: number): number => Math.round(x * 10_000) / 10_000;
 
 /** The shadow clock start (D62): `clock_start_ms` if set, else the first tick. */
-function clockStart(db: Db): number | null {
+export function clockStart(db: Db): number | null {
   const get = (k: string): string | undefined => (db.prepare(`SELECT v FROM shadow_meta WHERE k = ?`).get(k) as { v: string } | undefined)?.v;
   const v = get("clock_start_ms") ?? get("started_at_ms");
   return v === undefined ? null : Number(v);
@@ -77,18 +77,21 @@ export function quantile(sorted: readonly number[], q: number): number | null {
  */
 export function buildSpreadLedger(db: Db, nowMs: number): { v: 1; generated_at: string; note: string; calls: unknown[] } {
   const rows = db
-    .prepare(`SELECT id, rule_id, decided_at, t0, p_bps, p_runs, spread_bps, status, outcome, code FROM shadow_calls WHERE p_runs IS NOT NULL AND source = 'shadow' AND decided_at * 1000 >= ? ORDER BY id`)
-    .all(clockStart(db) ?? 0) as { id: number; rule_id: number; decided_at: number; t0: number; p_bps: number; p_runs: string; spread_bps: number; status: string; outcome: number | null; code: string | null }[];
+    .prepare(`SELECT id, rule_id, decided_at, t0, p_bps, raw_p_bps, b1_bps, model, p_runs, spread_bps, status, outcome, code FROM shadow_calls WHERE p_runs IS NOT NULL AND source = 'shadow' AND decided_at * 1000 >= ? ORDER BY id`)
+    .all(clockStart(db) ?? 0) as { id: number; rule_id: number; decided_at: number; t0: number; p_bps: number; raw_p_bps: number | null; b1_bps: number | null; model: string | null; p_runs: string; spread_bps: number; status: string; outcome: number | null; code: string | null }[];
   return {
     v: 1,
     generated_at: new Date(nowMs).toISOString(),
-    note: "Shadow mode (no chain writes). p_bps is the median of the verifier-passing analyst runs (D57); p_runs are those runs; spread_bps = max - min.",
+    note: "Shadow mode (no chain writes). raw_p_bps is the median of the verifier-passing analyst runs (D57); p_runs are those runs; spread_bps = max - min. p_bps is the sealed p = b1_bps + K * (raw_p_bps - b1_bps) with K = CALIBRATION_K (D70; 1 = off, so p_bps = raw_p_bps). Rows before D70 have no logged B1; their raw p equals p_bps.",
     calls: rows.map((r) => ({
       shadow_id: r.id,
       rule: isRuleId(r.rule_id) ? RULE_SPECS[r.rule_id].name : String(r.rule_id),
       decided_at: r.decided_at,
       t0: r.t0,
+      raw_p_bps: r.raw_p_bps ?? r.p_bps,
+      b1_bps: r.b1_bps,
       p_bps: r.p_bps,
+      model: r.model,
       p_runs: JSON.parse(r.p_runs) as number[],
       spread_bps: r.spread_bps,
       status: r.status,

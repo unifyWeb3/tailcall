@@ -1,5 +1,6 @@
 // Shadow-mode state in SQLite: watchlist, shadow calls, cards, LLM log, abstentions, LP counts.
 // One writer (the worker). Statements are synchronous, so a SIGTERM between them leaves whole rows.
+import { b1FromCounts } from "@tailcall/agent";
 import type { Card, LlmExchange } from "@tailcall/agent";
 import type { Db } from "@tailcall/data";
 
@@ -33,6 +34,26 @@ export interface ShadowCallRow {
 export type CallSource = "shadow" | "probe" | "dev";
 
 export class ShadowDb {
+  /**
+   * B1 at a decision now (D70; docs/CLAIM_LEDGER.md section 4): the share of YES among this rule's
+   * calls of `source` resolved so far in the run (from the clock start), clamped; 5000 when none.
+   */
+  b1Bps(ruleId: number, source: CallSource): number {
+    const since = this.clockStartMs() ?? 0;
+    const r = this.db
+      .prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(outcome = 1), 0) AS yes FROM shadow_calls WHERE rule_id = ? AND source = ? AND status = 'RESOLVED' AND decided_at * 1000 >= ?`)
+      .get(ruleId, source, since) as { n: number; yes: number };
+    return b1FromCounts(r.n, r.yes);
+  }
+
+  /** Aggregate scout funnel counts for one tick (D71). */
+  logFunnel(tick: number, atMs: number, counts: Readonly<Record<string, number>>): void {
+    const ins = this.db.prepare(`INSERT OR REPLACE INTO funnel (tick, at_ms, key, n) VALUES (?, ?, ?, ?)`);
+    this.db.transaction(() => {
+      for (const [k, n] of Object.entries(counts)) ins.run(tick, atMs, k, n);
+    })();
+  }
+
   constructor(readonly db: Db) {}
 
   meta(k: string): string | undefined {
@@ -123,12 +144,12 @@ export class ShadowDb {
     this.db.prepare(`INSERT INTO shadow_meta (k, v) VALUES ('grounding', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`).run(JSON.stringify(g));
   }
 
-  insertCall(c: { pool: string; dex: string | null; ruleId: number; decidedAt: number; t0: number; horizonTs: number; pBps: number; pRuns: readonly number[]; spreadBps: number; gateBits: number; cardId: number; source?: CallSource; model?: string | null; modelIdHash?: string | null }): boolean {
+  insertCall(c: { pool: string; dex: string | null; ruleId: number; decidedAt: number; t0: number; horizonTs: number; pBps: number; pRuns: readonly number[]; spreadBps: number; gateBits: number; cardId: number; source?: CallSource; model?: string | null; modelIdHash?: string | null; rawPBps?: number | null; b1Bps?: number | null }): boolean {
     const r = this.db
       .prepare(
-        `INSERT OR IGNORE INTO shadow_calls (pool, dex, rule_id, decided_at, t0, horizon_ts, p_bps, p_runs, spread_bps, gate_bits, lp_dex_listed, card_id, source, model, model_id_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)`,
+        `INSERT OR IGNORE INTO shadow_calls (pool, dex, rule_id, decided_at, t0, horizon_ts, p_bps, p_runs, spread_bps, gate_bits, lp_dex_listed, card_id, source, model, model_id_hash, raw_p_bps, b1_bps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(c.pool, c.dex, c.ruleId, c.decidedAt, c.t0, c.horizonTs, c.pBps, JSON.stringify(c.pRuns), c.spreadBps, c.gateBits, c.cardId, c.source ?? "shadow", c.model ?? null, c.modelIdHash ?? null);
+      .run(c.pool, c.dex, c.ruleId, c.decidedAt, c.t0, c.horizonTs, c.pBps, JSON.stringify(c.pRuns), c.spreadBps, c.gateBits, c.cardId, c.source ?? "shadow", c.model ?? null, c.modelIdHash ?? null, c.rawPBps ?? null, c.b1Bps ?? null);
     return r.changes === 1;
   }
 
