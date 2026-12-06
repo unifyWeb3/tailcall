@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { getAddressDecoder } from "@solana/kit";
 import { describe, expect, it } from "vitest";
 import { fromHex, RULE_SPECS, sha256, toHex, UNRESOLVABLE_REASON_CODES, utf8 } from "@tailcall/core";
-import { commitCallIx, decodeAgent, decodeCall, PROGRAM_ERRORS, PROGRAM_ID, programErrorCode, programErrorOf, revealCallIx, seal } from "../src/index.js";
+import { commitCallIx, decodeAgent, decodeCall, PROGRAM_ERRORS, PROGRAM_ID, programDataAddressOf, programErrorCode, programErrorOf, revealCallIx, seal, upgradeAuthorityOf } from "../src/index.js";
 
 const LIB = readFileSync(join(import.meta.dirname, "../../../programs/tailcall/src/lib.rs"), "utf8");
 const addr = (byte: number) => getAddressDecoder().decode(new Uint8Array(32).fill(byte));
@@ -50,5 +50,18 @@ describe("client and program agree (programs/tailcall/src/lib.rs)", () => {
     expect(decodeCall(call)).toMatchObject({ callId: 5n, ruleId: 1, t0: 100n, horizonTs: 3700n, status: "Resolved", pBps: 8200, outcome: true, finalTs: 3800n });
     expect(() => decodeCall(agent)).toThrow("not a Call account");
     expect(programErrorOf("Program log: AnchorError ... custom program error: 0x1773")).toBe("CommitAfterT0");
+  });
+});
+
+describe("upgrade authority (pnpm verify, D77)", () => {
+  const u32 = (n: number) => { const b = new Uint8Array(4); new DataView(b.buffer).setUint32(0, n, true); return b; };
+  const u64 = (n: bigint) => { const b = new Uint8Array(8); new DataView(b.buffer).setBigUint64(0, n, true); return b; };
+  const cat = (...p: Uint8Array[]) => Uint8Array.from(p.flatMap((x) => [...x]));
+  it("decodes the programdata address, a set authority and a revoked one", () => {
+    expect(programDataAddressOf(cat(u32(2), new Uint8Array(32).fill(4)))).toBe(addr(4));
+    expect(upgradeAuthorityOf(cat(u32(3), u64(530_212_515n), new Uint8Array([1]), new Uint8Array(32).fill(6), new Uint8Array(10)))).toEqual({ slot: 530_212_515n, authority: addr(6) });
+    expect(upgradeAuthorityOf(cat(u32(3), u64(7n), new Uint8Array([0]), new Uint8Array(32)))).toEqual({ slot: 7n, authority: null });
+    expect(() => programDataAddressOf(cat(u32(3), new Uint8Array(32)))).toThrow("not an upgradeable-loader Program account");
+    expect(() => upgradeAuthorityOf(cat(u32(3), u64(1n), new Uint8Array([2])))).toThrow("malformed");
   });
 });

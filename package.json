@@ -25,7 +25,8 @@
     "shadow:clock-start": "tsx apps/worker/src/main.ts clock-start",
     "probe:report": "tsx apps/worker/src/main.ts report --probe",
     "data:report": "tsx apps/worker/src/main.ts data-report",
-    "chain:smoke": "tsx packages/chain/src/cli/smoke.ts"
+    "chain:smoke": "tsx packages/chain/src/cli/smoke.ts",
+    "verify": "tsx packages/chain/src/cli/verify.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

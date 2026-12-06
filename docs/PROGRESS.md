@@ -295,17 +295,44 @@ deployer key (upgrade authority `6brreydC3kkG5BYELWYC3vBpFRYQTHd4ha2KEgrBiAFH`),
 - the call account shows `committed_ts` 1796582315 ≤ t0 1796582520, the commitment matches the
   TypeScript one, and the evidence fields are zeros; the agent has `calls_committed` 1.
 
-That run used the build before the final lock file. The binary above (`ec5f9510…`) has not been
-deployed anywhere. Repeat the local smoke run on it before the devnet deploy.
+That run used the build before the final lock file.
+
+**Re-run on the tested binary (2026-12-06, human ruling step 1).** Fresh local validator. The
+deployed program bytes (`solana program dump`) hash to `ec5f9510…`, the binary that passed the 12
+tests.
+- deploy: `5k9wBgJtqvmkhy3ygW2QmKnCUCbscZJLBqddzKwSz8sPqFHq512EaMhWuFVXam9WLeHVK7R6ZmSGnYkPonPYJcxB`
+- init_agent: `5HHzw256P9pSbP6LBNuPuvTY3jXZ38UT9rEYaWwCeDL8B7pJofFdNm6uM316hFvUtixgS7XWHEWSz6W3MsdwfVkB`
+- commit: `WQi8EgMLx61mZEEC6L287vZ3hGNpvjFNpF33qdgoEryyxEC32DRSPhSmx4TRBBPhLUsHhFbLqTRkEiLbpQNVm5R`
+- reveal: `5BDBTgXHCHaGhaPbS7xaWN9veWLAtE4oL1ga1VFRKd29nJLdLPckG2W7rQ1vtSiAqVj3ZouJJ2fimf5kVb3QeFqt`
+
+Second commit refused (already in use); resolve before horizon refused (`BeforeHorizon`).
+`committed_ts` 2026-12-06T19:47:18Z ≤ t0 19:51:00Z; commitment matches; evidence fields zero. Passed.
+
+**Devnet (2026-12-06, human ruling step 2).** RPC `https://api.devnet.solana.com`; genesis hash
+`EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG` (devnet). Balances before the deploy: deployer 4.84,
+demo agent 0.05, production agent 0.1, resolver 0.01 SOL.
+- **Deploy**, 19:47:41–19:47:54Z: `2KsHLiUkYU3kgEdJNamTjstHLo4nESe9kjRtSwhUThU6ubBiVeFuuCNoCUuinwWfxcpLaAKWcEeK5j8yFdEMETqU`.
+  - Program `3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB`, ProgramData
+    `FhmunHeEF2wSMQnF6agcyNsPc7KBWgnMf3p5hESuVBPZ`, slot 530212515, 193,008 bytes.
+  - Upgrade authority: the deployer `6brreydC3kkG5BYELWYC3vBpFRYQTHd4ha2KEgrBiAFH`. It stays
+    upgradeable until the human says (D77).
+  - **The devnet program bytes hash to `ec5f9510…`, identical to the tested binary.**
+  - The deployer spent 0.50 SOL; ProgramData holds 0.497 SOL.
+- **Demo agent** `5wzEzpDFarqpnxT1mUGh6aapPJumzUJ2dJNQJQ4aC18w` (agent PDA
+  `9JkhmWnX1rqVTDkUMrEY3ZBGcnvuX7ou5BGsa8u4xLjU`):
+  - init_agent: `2Sq1JARdvd1wjzEgRzLBjfVT6AFsnbPFwG5L9xnAkaRThTJt9JHF5FJxyMd4qXVcYSF8hr6s1m2GMoNfYaLWvRE3`
+  - **commit** (the one real demo commit): `3xxVGfnDpKd5v3tBQoVU1F39yYs7EDC5DTjJ2SbNg7QwnrLwHDSmSRkWt8UgiYYSHdJY3dMZwRgvjpvtgE4DwKWX`.
+    Slot 530212660; block time 2026-12-06T19:48:29Z ≤ t0 19:52:00Z.
+  - **reveal**, relayed by the deployer: `4S8UPx1jMpzp63Tm89c5tPNPrq25YBhMXj9As6zKw7NpastW3h4bJ6FUW2jnh69dguSeXXGnocgLVrHvpq5B3Fzo`.
+  - The call: LP_HOLD_1H on a synthetic pool (sha256 of a label), p 5000, the constant-5000
+    model, no claims, no Coingecko data. call_id 1205738454978309802, PDA
+    `7k2H6e5iS3gUPwLt56RBmWYfeNfMFxbeciLW7LnjAQjL`, commitment
+    `9546fdb4409f6683449ed3098da30a0efd6b9ca0ba2ed7bb1bd3ab5b6f5d8756`.
+- Each signature was confirmed Finalized with `solana confirm`, and the commit was read back with
+  `getTransaction` (err null). A second commit was refused; resolve before the horizon was
+  refused (`BeforeHorizon`). The demo call is left Revealed; it is not resolved (resolution is
+  the worker's job, M4).
 
 **Not done:**
-- **Devnet deploy and the one real commit.** Held by the human ("do not deploy yet",
-  2026-12-06). Devnet airdrops were also rate-limited at 04:55, 18:27 and about 19:50 UTC.
-- **Funding needed** (public devnet; new Tailcall keys only):
-  - deployer `6brreydC3kkG5BYELWYC3vBpFRYQTHd4ha2KEgrBiAFH`: about 2.7 SOL (program account
-    1.3445 SOL measured locally, plus the same again for the deploy buffer);
-  - demo agent `5wzEzpDFarqpnxT1mUGh6aapPJumzUJ2dJNQJQ4aC18w`: about 0.05 SOL;
-  - production agent `EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD`: about 0.1 SOL;
-  - resolver `BxgxDhwcSC5C2jKBYZXcjdXbW6xkcgTzvdYBpiwaHnvm`: about 0.01 SOL.
 - **CI.** It does not build the program or run the Rust tests (no Solana toolchain in the
   Actions image). They run locally; the vitest tie-in runs in CI.
