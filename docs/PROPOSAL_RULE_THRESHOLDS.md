@@ -1,49 +1,59 @@
-# Proposal: a new rule_id when a rule's base rate is near 0 or 1 (not applied)
+# Rule thresholds: candidate grid and selection rule
 
-Status: **proposed, not applied.** Nothing here changes a rule, a gate or the claim ledger. It
-becomes a change only through a human decision and a dated claim ledger addendum, both before the
-first sealed call (freeze rule 2 of docs/CLAIM_LEDGER.md).
+Status (2026-12-06): the **grid and the selection rule below are fixed now, before any grid data
+accrues** (human ruling 2026-12-06, point 1). The resolver records, for every resolved call, the
+outcome under each grid value. **No rule changes from this document by itself:** a change becomes a
+new rule_id, registered by a dated claim ledger addendum before the first sealed call (freeze rule
+2 of docs/CLAIM_LEDGER.md). The registered rules and docs/CLAIM_LEDGER.md are unchanged.
 
 ## Why
 
 A claim is evaluable only with at least 30 resolved calls and at least 5 YES and 5 NO outcomes
 (docs/CLAIM_LEDGER.md section 4). A rule whose YES share sits near 0 or 1 rarely produces the
-minority outcome, so its claim may stay "not evaluable" however well the model does. Early probe
-data already points that way for LP_HOLD_1H (3 of 3 YES as of 2026-12-06 03:28 UTC, far too few
-to act on). The only reason for this change would be evaluability. Model skill is never a
-reason: the threshold is chosen from base rates measured with the constant forecaster or with
-outcomes alone, never from how well the model's p scored.
+minority outcome, so its claim may stay "not evaluable" however well the model does. The only reason
+for a change is evaluability. **Only outcome base rates may inform the choice, never model skill**:
+no p, Brier score or skill score is an input.
 
-## Trigger
+## The grid (fixed)
 
-For a rule with n ≥ 30 resolved calls in the probe shadow (D67) or the full shadow, if the Wilson
-95% interval of its YES share lies entirely outside 10–90% (its upper bound under 10%, or its
-lower bound over 90%). `pnpm data:report` evaluates this in its "Threshold check" section.
+Recorded per resolved call, probe shadow and full shadow, as booleans only (1 = YES under that
+value). No Coingecko value is stored, only our own outcome bits.
 
-## The change it would make
+| Rule | Parameter | Grid values | Current registered value |
+|---|---|---|---|
+| LP_HOLD_1H | removal cap, USD (YES iff gross USD removed in the window < cap) | 500, 1000, 2500, 5000 | 5000 |
+| NO_CRASH_1H | retention floor, % of P0 (YES iff min low in the window ≥ floor × P0) | 50, 60, 70, 80, 90 | 50 |
 
-- **A new rule_id**, appended (rule_ids are append-only, docs/HASHING.md). The existing rule_id
-  keeps its definition and is no longer used for new calls. A rule_id is never redefined.
-- **Only the threshold parameter changes**: the `threshold_param` of the call bytes (its unit
-  set by the rule_id). The window, the horizon, the reference candle and the void rules stay as
-  they are:
-  - LP_HOLD_1H: the removal threshold (USD 5,000 today). A base rate near 100% YES means removals
-    rarely reach it: lower it.
-  - NO_CRASH_1H: the crash depth (a low under 50% of the reference close today). A base rate near
-    100% YES means crashes of that depth are rare: make the depth shallower.
-- **How the new threshold is chosen**: the value whose shadow YES share is closest to 50%, from a
-  small fixed set of candidates registered in the addendum (for example USD 1,000 / 2,500 / 5,000 /
-  10,000; depth 30% / 40% / 50% / 60%). This needs, at resolution time, the outcome under each
-  candidate threshold, stored as our own outcome bits per call (no Coingecko value). The resolver
-  does not record these today. Recording them would be a shadow-only change, also needing a
-  decision.
+Everything else in each rule is unchanged: window, horizon, reference candle, paging, and the void
+rules. Grid outcomes are recorded only for calls whose registered outcome is resolved (not
+Unresolvable). For those, every grid value is determinable. For LP_HOLD_1H, every cap is at most
+the registered USD 5,000: a NO at 5,000 is a NO at every cap, and a YES means the history was read
+back to t0. For NO_CRASH_1H, a resolved call has its whole window.
 
-## What it costs
+## Selection rule (fixed)
 
-- The rules on chain and in the ledger change before the first seal, so the README, the UI and the
-  claim text must name the new rule.
-- Shadow outcomes under the old threshold do not count toward the new rule's B1. The new rule
-  starts from 5000 bps, per the ledger.
-- Little time remains: the first seal is planned for 2026-12-09 or soon after, and 30 resolved calls
-  per rule may not exist by then. If the trigger cannot be evaluated in time, the rules stay as
-  registered.
+Base rates come from the **probe shadow** (constant forecaster, D67). Its sample is chosen by the
+deterministic gates only, so no model judgement (skeptic veto, grounding) shapes which pools are
+counted. The full shadow's grid base rates are reported beside it, for information only.
+
+For each rule, with n = resolved probe calls of that rule carrying grid outcomes:
+
+1. Take the grid value **closest to the current threshold** whose YES base rate is **between 20%
+   and 80%** (inclusive) **with n ≥ 30**.
+2. If none qualifies, take the grid value whose base rate is **closest to 50%**. A tie goes to the
+   value closer to the current threshold.
+3. If the value chosen is the current threshold, nothing changes.
+
+Distances to the current threshold are unique on both grids, so step 1 has no ties. The selection is
+input to a human decision, not an automatic change. `pnpm data:report` computes it and shows n with
+it. A selection from fewer than 30 calls is marked as such.
+
+## A change, if decided
+
+- **A new rule_id**, appended (rule_ids are append-only, docs/HASHING.md). The old rule_id keeps its
+  definition and is not used for new calls. A rule_id is never redefined.
+- **Named by its threshold**: `LP_HOLD_1H_CAP<usd>` (for example `LP_HOLD_1H_CAP2500`, threshold_param
+  250000 US cents) or `NO_CRASH_1H_FLOOR<percent>` (for example `NO_CRASH_1H_FLOOR70`, threshold_param
+  7000 bps).
+- **Registered by a dated addendum before the first sealed call.** After the first seal, no change.
+- Shadow outcomes do not count toward the new rule's B1, which starts at 5000 bps per the ledger.
