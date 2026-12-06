@@ -16,6 +16,12 @@ export type Source = "probe" | "shadow";
 export const CUTOFF_MS = Date.parse("2026-12-14T12:00:00Z");
 /** Calls per rule the projection is compared against. */
 export const TARGET_RESOLVED = 60;
+/** Assumed first sealed call for the projection (M3/M4 not started; stated in the report). */
+export const ASSUMED_FIRST_SEAL_MS = Date.parse("2026-12-10T00:00:00Z");
+/** Sealed calls run on Actions: a tick every 13 min, at most 3 candidates per tick. */
+export const ACTIONS_CANDIDATES_PER_HOUR = (3 * 60) / 13;
+/** Below this much active time the rates are not used for a projection. */
+export const MIN_ACTIVE_HOURS = 6;
 /** A call resolves at horizon (t0 + 1 h, t0 ≥ decision + 3 min) + 10 min; 75 min covers it. */
 const RESOLVE_LAG_MS = 75 * 60_000;
 /** Gaps between ticks longer than this count as downtime (the machine was off or asleep). */
@@ -65,8 +71,15 @@ interface Projection {
   readonly rule: string;
   readonly resolved_now: number;
   readonly open_now: number;
-  readonly projected_resolved_by_cutoff: number;
-  readonly below_target: boolean;
+  /** This shadow, if it kept ticking at its current rate until the cut-off. */
+  readonly shadow_resolved_by_cutoff: number | null;
+  /**
+   * Sealed calls resolved by the cut-off: from the assumed first seal, at the observed calls per
+   * analysed candidate and void rate, with candidates capped at the Actions cadence. Null when
+   * there is too little active time to estimate a rate.
+   */
+  readonly sealed_resolved_by_cutoff: number | null;
+  readonly below_target: boolean | null;
 }
 
 interface Relaxation {
@@ -151,14 +164,21 @@ export function buildSourceSection(db: Db, source: Source, nowMs: number, cutoff
   const callsPerH: Record<string, number | null> = {};
   for (const r of rep.rules) callsPerH[r.rule] = perH(r.calls);
 
-  // Projection: resolved now + open calls that resolve before the cut-off + new calls decided
-  // before cut-off − lag, at the active-hour rate, assuming the machine keeps ticking.
+  // Projections. Shadow: resolved now + open that resolve + new calls decided before the cut-off
+  // less the resolution lag, at the active-hour rate. Sealed: from the assumed first seal, with
+  // candidates per hour capped at the Actions cadence.
+  const enough = activeH >= MIN_ACTIVE_HOURS;
   const decideHours = Math.max(0, (cutoffMs - RESOLVE_LAG_MS - nowMs) / 3_600_000);
+  const sealHours = Math.max(0, (cutoffMs - RESOLVE_LAG_MS - Math.max(nowMs, ASSUMED_FIRST_SEAL_MS)) / 3_600_000);
+  const candPerH = activeH > 0 ? analysed / activeH : 0;
+  const sealedCandPerH = Math.min(candPerH, ACTIONS_CANDIDATES_PER_HOUR);
   const projection: Projection[] = base_rates.map((r) => {
     const keep = r.void_rate === null ? 1 : 1 - r.void_rate;
     const rate = callsPerH[r.rule] ?? 0;
-    const projected = Math.floor(r.resolved + r.open * keep + rate * decideHours * keep);
-    return { rule: r.rule, resolved_now: r.resolved, open_now: r.open, projected_resolved_by_cutoff: projected, below_target: projected < TARGET_RESOLVED };
+    const perCand = analysed > 0 ? r.calls / analysed : 0;
+    const shadow = enough ? Math.floor(r.resolved + r.open * keep + rate * decideHours * keep) : null;
+    const sealed = enough ? Math.floor(sealedCandPerH * perCand * sealHours * keep) : null;
+    return { rule: r.rule, resolved_now: r.resolved, open_now: r.open, shadow_resolved_by_cutoff: shadow, sealed_resolved_by_cutoff: sealed, below_target: sealed === null ? null : sealed < TARGET_RESOLVED };
   });
 
   // Funnel (aggregate counts per tick, D71) and pipeline abstentions.
@@ -179,13 +199,17 @@ export function buildSourceSection(db: Db, source: Source, nowMs: number, cutoff
   };
   const extra = (candidatesPerHour: number, rules: readonly string[]): Record<string, number> => {
     const out: Record<string, number> = {};
-    for (const r of rep.rules) out[r.rule] = rules.includes(r.rule) ? Math.floor(candidatesPerHour * (callsPerCandidate[r.rule] ?? 0) * decideHours * keepOf(r.rule)) : 0;
+    for (const r of rep.rules) out[r.rule] = rules.includes(r.rule) ? Math.floor(candidatesPerHour * (callsPerCandidate[r.rule] ?? 0) * sealHours * keepOf(r.rule)) : 0;
     return out;
   };
   const both = rep.rules.map((r) => r.rule);
   const fh = (k: string): number => funnel_per_active_hour[k] ?? 0;
   const relaxations: Relaxation[] = [
-    { change: "Raise the per-tick candidate cap (SHADOW_MAX_CANDIDATES, 3) so no eligible pool is dropped", evidence: `${fh("cap_dropped")} eligible pools dropped per active hour`, extra_resolved_by_cutoff: extra(fh("cap_dropped"), both) },
+    {
+      change: "Raise the per-tick candidate cap on Actions (3 per 13-min tick) so no eligible pool is dropped",
+      evidence: `${r4(candPerH)} candidates per active hour reach the pipeline here (5-min ticks) vs at most ${r4(ACTIONS_CANDIDATES_PER_HOUR)} on Actions; ${fh("cap_dropped")} eligible pools per active hour are dropped by this shadow's own cap`,
+      extra_resolved_by_cutoff: extra(Math.max(0, candPerH - ACTIONS_CANDIDATES_PER_HOUR) + fh("cap_dropped"), both),
+    },
     { change: "Reserve floor 10,000 → 5,000 USD", evidence: `${fh("pass_if:reserve>=5000")} pool checks per active hour fail only the reserve floor and have at least 5,000`, extra_resolved_by_cutoff: extra(fh("pass_if:reserve>=5000"), both) },
     { change: "Quote-side liquidity floor 2,500 → 1,000 USD", evidence: `${fh("pass_if:quote_liquidity>=1000")} per active hour`, extra_resolved_by_cutoff: extra(fh("pass_if:quote_liquidity>=1000"), both) },
     { change: "Buyers plus sellers in the last hour 10 → 5", evidence: `${fh("pass_if:txns_h1>=5")} per active hour`, extra_resolved_by_cutoff: extra(fh("pass_if:txns_h1>=5"), both) },
@@ -194,14 +218,14 @@ export function buildSourceSection(db: Db, source: Source, nowMs: number, cutoff
   const lpe = abst.filter((a) => a.stage === "gate:NO_CRASH_1H" && a.reason.startsWith("completeness: liquidity_events")).reduce((s, a) => s + a.n, 0);
   if (activeH > 0) {
     const perHour = lpe / activeH;
-    const nc = Math.floor(perHour * decideHours * keepOf("NO_CRASH_1H"));
+    const nc = Math.floor(perHour * sealHours * keepOf("NO_CRASH_1H"));
     relaxations.push({ change: "Require liquidity_events only for LP_HOLD_1H (completeness gate)", evidence: `${r4(perHour)} NO_CRASH candidates per active hour blocked only by a liquidity_events failure`, extra_resolved_by_cutoff: { LP_HOLD_1H: 0, NO_CRASH_1H: nc } });
   }
   for (const stage of ["grounding", "skeptic"] as const) {
     for (const rule of both) {
       const n = abst.filter((a) => a.stage === `gate:${rule}` && a.reason.startsWith(`${stage}:`)).reduce((s, a) => s + a.n, 0);
       if (n === 0 || activeH === 0) continue;
-      relaxations.push({ change: `${stage} gate on ${rule} (not proposed: it guards the claims; listed for scale only)`, evidence: `${r4(n / activeH)} per active hour`, extra_resolved_by_cutoff: { ...Object.fromEntries(both.map((r) => [r, 0])), [rule]: Math.floor((n / activeH) * decideHours * keepOf(rule)) } });
+      relaxations.push({ change: `${stage} gate on ${rule} (not proposed: it guards the claims; listed for scale only)`, evidence: `${r4(n / activeH)} per active hour`, extra_resolved_by_cutoff: { ...Object.fromEntries(both.map((r) => [r, 0])), [rule]: Math.floor((n / activeH) * sealHours * keepOf(rule)) } });
     }
   }
 
@@ -273,8 +297,7 @@ export function buildDataReport(dbs: { shadow: Db; probe: Db | null }, nowMs: nu
     generated_at: new Date(nowMs).toISOString(),
     cutoff: new Date(cutoffMs).toISOString(),
     target_resolved_per_rule: TARGET_RESOLVED,
-    note:
-      "Aggregates only (shadow mode, no chain writes). Base rates are shares of YES among resolved calls with Wilson 95% intervals. Rates are per active hour (gaps between ticks over 15 min excluded). Projections assume the worker keeps ticking until the cut-off at the current rate and void rate; funnel counts are pool checks (a pool is re-checked hourly), so relaxation gains are upper bounds.",
+    note: `Aggregates only (shadow mode, no chain writes). Base rates are shares of YES among resolved calls with Wilson 95% intervals. Rates are per active hour (gaps between ticks over 15 min excluded). The sealed projection assumes the first sealed call at ${new Date(ASSUMED_FIRST_SEAL_MS).toISOString().slice(0, 16)}Z, Actions ticks every 13 min with at most 3 candidates each, and this shadow's calls per candidate and void rate; it ignores the LP coverage gate, which sealed LP_HOLD_1H calls also need. No projection is made below ${MIN_ACTIVE_HOURS} active hours. Funnel counts are pool checks (a pool is re-checked hourly), so relaxation gains are upper bounds.`,
     sections: [...(dbs.probe ? [buildSourceSection(dbs.probe, "probe", nowMs, cutoffMs)] : []), buildSourceSection(dbs.shadow, "shadow", nowMs, cutoffMs)],
   };
 }
@@ -293,9 +316,11 @@ export function dataReportMarkdown(r: DataReport): string {
     L.push("", "LP coverage per DEX:", "", "| DEX | Pools checked | Add events | Remove events | Both seen |", "|---|---|---|---|---|");
     for (const c of s.lp_coverage) L.push(`| ${c.dex} | ${c.pools_checked} | ${c.add_events} | ${c.remove_events} | ${c.both_seen ? "yes" : "no"} |`);
     if (s.lp_coverage.length === 0) L.push("| – | 0 | 0 | 0 | – |");
-    L.push("", "### 2. Volume and projection", "", `Calls per active hour: ${Object.entries(v.calls_per_active_hour).map(([k, x]) => `${k} ${x ?? "–"}`).join(", ")}; candidates analysed per active hour: ${v.analysed_per_active_hour ?? "–"}.`, "", "| Rule | Resolved now | Open | Projected resolved by cut-off | Below target |", "|---|---|---|---|---|");
-    for (const p of s.projection) L.push(`| ${p.rule} | ${p.resolved_now} | ${p.open_now} | ${p.projected_resolved_by_cutoff} | ${p.below_target ? "yes" : "no"} |`);
-    if (s.projection.some((p) => p.below_target)) {
+    L.push("", "### 2. Volume and projection", "", `Calls per active hour: ${Object.entries(v.calls_per_active_hour).map(([k, x]) => `${k} ${x ?? "–"}`).join(", ")}; candidates analysed per active hour: ${v.analysed_per_active_hour ?? "–"}.`);
+    if (v.active_hours < MIN_ACTIVE_HOURS) L.push("", `Insufficient data for a projection: ${v.active_hours} active hours (< ${MIN_ACTIVE_HOURS}).`);
+    L.push("", "| Rule | Resolved now | Open | Shadow, resolved by cut-off | Sealed, resolved by cut-off | Below target |", "|---|---|---|---|---|---|");
+    for (const p of s.projection) L.push(`| ${p.rule} | ${p.resolved_now} | ${p.open_now} | ${p.shadow_resolved_by_cutoff ?? "–"} | ${p.sealed_resolved_by_cutoff ?? "–"} | ${p.below_target === null ? "–" : p.below_target ? "yes" : "no"} |`);
+    if (s.projection.some((p) => p.below_target !== false)) {
       L.push("", `Relaxations (estimates, not applied; funnel over ${s.funnel_ticks} ticks):`, "", "| Change | Evidence | Extra resolved by cut-off |", "|---|---|---|");
       for (const x of s.relaxations) L.push(`| ${x.change} | ${x.evidence} | ${Object.entries(x.extra_resolved_by_cutoff).map(([k, n]) => `${k} +${n}`).join(", ")} |`);
     }

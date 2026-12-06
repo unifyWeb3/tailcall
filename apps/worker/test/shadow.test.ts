@@ -7,7 +7,7 @@ import { LLM_BREAKER_COOLDOWN_MS, LLM_BREAKER_THRESHOLD, LLM_HEALTH_TIMEOUT_MS, 
 import { harness, seedKeyStatus, type Harness } from "../../../packages/data/test/helpers.js";
 import { fakeLlm } from "../../../packages/agent/test/fakeLlm.js";
 import { buildReport, buildSpreadLedger } from "../src/report.js";
-import { buildDataReport, dataReportMarkdown, wilson } from "../src/dataReport.js";
+import { ASSUMED_FIRST_SEAL_MS, buildDataReport, buildSourceSection, dataReportMarkdown, wilson } from "../src/dataReport.js";
 import { DEFAULT_SCOUT, orderSeedOf, seededShuffle } from "../src/scout.js";
 import { ShadowDb } from "../src/shadowDb.js";
 import { ONCE_TICK_BUDGET_MS, shadowTick, type TickConfig } from "../src/tick.js";
@@ -448,10 +448,33 @@ describe("shadow runner (synthetic)", () => {
       expect(s0.base_rates.find((b) => b.rule === "LP_HOLD_1H")).toMatchObject({ resolved: 1, yes: 1, base_rate_yes: 1, void_rate: 0, wilson95: { lo: 0.2065, hi: 1 } });
       expect(s0.calibration.find((c) => c.rule === "LP_HOLD_1H")?.buckets).toEqual([{ bucket: "8000-8999", n: 1, yes: 1, mean_raw_p_bps: 8000, observed_yes: 1, wilson95: { lo: 0.2065, hi: 1 } }]);
       expect(s0.threshold_check.every((x) => !x.triggered && x.note.startsWith("not checkable"))).toBe(true);
-      expect(s0.projection.every((p) => p.below_target)).toBe(true);
+      // Hours of synthetic data only: too little active time for any projection.
+      expect(s0.projection.every((p) => p.sealed_resolved_by_cutoff === null && p.below_target === null)).toBe(true);
       // Aggregates only: no pool address, token address or market value leaves the database.
       const out = JSON.stringify(r) + dataReportMarkdown(r);
       for (const banned of [world.pool.pool, world.pool.baseToken, "48300", "7000.0"]) expect(out).not.toContain(banned);
+    });
+
+    it("projection: 7 active hours at 6 candidates and 3 LP calls per hour; sealed volume capped at the Actions cadence", () => {
+      const { sdb } = setup({ pool: pool(), ohlcvStatus: 200, crashLow: null, lpPages: [] });
+      const db = h!.db;
+      // Clock start now; then 7 h of 5-min ticks, 0.5 candidates per tick (6 per hour).
+      sdb.startClock(h!.clock.nowMs(), 0);
+      const t0 = h!.clock.nowMs();
+      for (let i = 0; i < 84; i++) db.prepare(`INSERT INTO tick_log (tick, started_ms, ended_ms, order_seed, analysed, calls) VALUES (?, ?, ?, 0, ?, 0)`).run(i + 1, t0 + i * 300_000, t0 + i * 300_000 + 1000, i % 2);
+      // 21 LP_HOLD calls (3 per hour), all open; no NO_CRASH calls.
+      for (let i = 0; i < 21; i++) sdb.insertCall({ pool: `P${i}`, dex: "d", ruleId: 1, decidedAt: Math.floor(t0 / 1000) + i * 1200, t0: 0, horizonTs: 0, pBps: 7000, pRuns: [7000], spreadBps: 0, gateBits: 0, cardId: 0 });
+      const now = t0 + 84 * 300_000;
+      const sec = buildSourceSection(db, "shadow", now, now + 100 * 3_600_000);
+      expect(sec.volume.active_hours).toBe(7);
+      expect(sec.volume.analysed_per_active_hour).toBe(6);
+      const lp = sec.projection.find((p) => p.rule === "LP_HOLD_1H")!;
+      // Shadow: 21 open + 3/h over (100 h - 75 min) of decisions = 21 + 296.25 → 317.
+      expect(lp.shadow_resolved_by_cutoff).toBe(317);
+      // Sealed: min(6, 13.85) candidates/h × 0.5 LP calls per candidate × hours from max(now, first seal).
+      const sealHours = (now + 100 * 3_600_000 - 75 * 60_000 - Math.max(now, ASSUMED_FIRST_SEAL_MS)) / 3_600_000;
+      expect(lp.sealed_resolved_by_cutoff).toBe(Math.floor(6 * 0.5 * Math.max(0, sealHours)));
+      expect(sec.projection.find((p) => p.rule === "NO_CRASH_1H")).toMatchObject({ sealed_resolved_by_cutoff: 0, below_target: true });
     });
 
     it("Wilson 95% intervals match reference values", () => {
