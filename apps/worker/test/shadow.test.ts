@@ -144,6 +144,9 @@ describe("shadow runner (synthetic)", () => {
     const ledgerText = JSON.stringify(ledger);
     for (const secret of [world.pool.pool, world.pool.baseToken, world.pool.symbol, world.pool.reserveUsd, world.pool.dex]) expect(ledgerText).not.toContain(secret);
     expect(report.llm.calls).toBe(6); // per analysis: planner 1 + analyst 1 (ENSEMBLE_RUNS default) + skeptic 1
+    // D75 per-rule filter counts (aggregates): two analyses, both rules reviewed and called each time.
+    const filters = buildSourceSection(h!.db, "shadow", h!.clock.nowMs()).filters;
+    expect(filters.find((f) => f.rule === "LP_HOLD_1H")).toMatchObject({ analysed: 2, calls: 2, skeptic_reviewed: 2, skeptic_veto: 0, grounding_fail: 0, grounding_failure_rate: 0, skeptic_veto_rate: 0, call_rate: 1 });
     const text = JSON.stringify(report);
     for (const secret of [world.pool.pool, world.pool.baseToken, world.pool.symbol, world.pool.reserveUsd, "48.3k"]) expect(text).not.toContain(secret);
 
@@ -453,7 +456,8 @@ describe("shadow runner (synthetic)", () => {
         { rule_id: 2, grid_outcomes: JSON.stringify({ 50: 0, 60: 0, 70: 0, 80: 0, 90: 0 }) },
       ]);
       const lpGrid = s0.threshold_grid.find((g) => g.rule === "LP_HOLD_1H")!;
-      expect(lpGrid).toMatchObject({ n: 1, current: 5000, selection: { value: 5000, step: 2, changes_rule: false } });
+      expect(lpGrid).toMatchObject({ n: 1, current: 5000 });
+      expect(lpGrid.values.map((v) => v.base_rate_yes)).toEqual([1, 1, 1, 1]);
       // Hours of synthetic data only: too little active time for any projection.
       expect(s0.projection.every((p) => p.sealed_resolved_by_cutoff === null && p.below_target === null)).toBe(true);
       // Aggregates only: no pool address, token address or market value leaves the database.
@@ -483,18 +487,27 @@ describe("shadow runner (synthetic)", () => {
       expect(sec.projection.find((p) => p.rule === "NO_CRASH_1H")).toMatchObject({ sealed_resolved_by_cutoff: 0, below_target: true });
     });
 
-    it("threshold selection: step 1 nearest the current value in 20–80% with n ≥ 30, else closest to 50%", () => {
-      const v = (value: number, rate: number | null) => ({ value, yes: 0, base_rate_yes: rate, wilson95: null });
-      // LP: current 5000 at 97% YES; 2500 at 75% and 1000 at 55% qualify; 2500 is nearer the current value.
-      expect(selectThreshold([v(500, 0.3), v(1000, 0.55), v(2500, 0.75), v(5000, 0.97)], 5000, 40)).toMatchObject({ value: 2500, step: 1, changes_rule: true });
-      // The current value qualifies itself: no change.
-      expect(selectThreshold([v(50, 0.6), v(60, 0.5)], 50, 30)).toMatchObject({ value: 50, step: 1, changes_rule: false });
-      // n < 30: step 1 never applies; step 2 takes the rate closest to 50%.
-      expect(selectThreshold([v(500, 0.3), v(1000, 0.55), v(2500, 0.75), v(5000, 0.97)], 5000, 29)).toMatchObject({ value: 1000, step: 2 });
-      // Step 2 tie (0.4 and 0.6): the value closer to the current threshold wins.
-      expect(selectThreshold([v(50, 0.95), v(60, 0.6), v(70, 0.4)], 50, 50)).toMatchObject({ value: 60, step: 1 });
-      expect(selectThreshold([v(50, 0.95), v(60, 0.9), v(70, 0.1)], 50, 50)).toMatchObject({ value: 60, step: 2 });
-      expect(selectThreshold([v(50, null)], 50, 0)).toBeNull();
+    it("threshold selection (refined): probe band 30–70% n ≥ 30, full-shadow cross-check 15–85% with n ≥ 10, else probe rate closest to 50%", () => {
+      const src = (n: number, rates: Record<number, number>) => ({ n, rate: (v: number) => (n ? (rates[v] ?? null) : null) });
+      const LP = [500, 1000, 2500, 5000];
+      const NC = [50, 60, 70, 80, 90];
+      // LP current 5000 at 95%: 2500 (65%) and 1000 (40%) are in the probe band; 2500 is nearer. Shadow n < 10: no cross-check.
+      const lpProbe = src(40, { 500: 0.2, 1000: 0.4, 2500: 0.65, 5000: 0.95 });
+      expect(selectThreshold("LP_HOLD_1H", LP, 5000, true, lpProbe, src(9, { 2500: 0.99 }))).toMatchObject({ value: 2500, path: "probe_band", changes_rule: true });
+      // Shadow n ≥ 10 and 90% at 2500 (> 85%): one step toward 50% lowers the YES rate, i.e. a lower cap (1000, 70%): holds.
+      expect(selectThreshold("LP_HOLD_1H", LP, 5000, true, lpProbe, src(12, { 500: 0.4, 1000: 0.7, 2500: 0.9, 5000: 1 }))).toMatchObject({ value: 1000, path: "probe_band+cross_check" });
+      // NO_CRASH current 50 at 90%; probe band gives 70 (55%). Shadow 10% at 70 (< 15%): raise YES, i.e. a lower floor (60, 30%): holds.
+      const ncProbe = src(30, { 50: 0.9, 60: 0.75, 70: 0.55, 80: 0.35, 90: 0.1 });
+      expect(selectThreshold("NO_CRASH_1H", NC, 50, false, ncProbe, src(10, { 50: 0.5, 60: 0.3, 70: 0.1 }))).toMatchObject({ value: 60, path: "probe_band+cross_check" });
+      // The current value qualifies in both sources: no change.
+      expect(selectThreshold("NO_CRASH_1H", NC, 50, false, src(30, { 50: 0.6, 60: 0.5 }), src(10, { 50: 0.8 }))).toMatchObject({ value: 50, changes_rule: false });
+      // Probe n < 30: fallback to the probe rate closest to 50% (1000 at 40% beats 2500 at 65%).
+      expect(selectThreshold("LP_HOLD_1H", LP, 5000, true, src(29, { 500: 0.2, 1000: 0.4, 2500: 0.65, 5000: 0.95 }), src(0, {}))).toMatchObject({ value: 1000, path: "fallback" });
+      // Nothing in 30–70% with n ≥ 30: fallback; tie (0.25 and 0.75 equally far from 50%) goes to the value nearer the current one.
+      expect(selectThreshold("NO_CRASH_1H", NC, 50, false, src(50, { 50: 0.95, 60: 0.75, 70: 0.25, 80: 0.1, 90: 0.05 }), src(0, {}))).toMatchObject({ value: 60, path: "fallback" });
+      // Cross-check runs off the grid: fallback to the probe.
+      expect(selectThreshold("LP_HOLD_1H", LP, 5000, true, src(40, { 500: 0.5, 1000: 0.6, 2500: 0.8, 5000: 0.95 }), src(20, { 500: 0.95, 1000: 0.97 }))).toMatchObject({ value: 500, path: "fallback" });
+      expect(selectThreshold("LP_HOLD_1H", LP, 5000, true, src(0, {}), src(0, {}))).toBeNull();
     });
 
     it("Wilson 95% intervals match reference values", () => {

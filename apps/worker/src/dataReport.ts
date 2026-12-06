@@ -110,6 +110,23 @@ export interface SourceSection {
   readonly funnel_per_active_hour: Readonly<Record<string, number>>;
   readonly calibration: readonly { model: string; rule: string; buckets: readonly CalibrationBucket[] }[];
   readonly threshold_grid: readonly ThresholdGrid[];
+  /** Per-rule filter counts since the counters began (D75): what happens to a rule once the analyst stage is reached. */
+  readonly filters: readonly RuleFilters[];
+}
+
+export interface RuleFilters {
+  readonly rule: string;
+  /** Times the rule was open when the analyst stage was reached. */
+  readonly analysed: number;
+  readonly calls: number;
+  readonly grounding_fail: number;
+  readonly analyst_fail: number;
+  readonly skeptic_reviewed: number;
+  readonly skeptic_veto: number;
+  readonly gate_fail: number;
+  readonly grounding_failure_rate: number | null;
+  readonly skeptic_veto_rate: number | null;
+  readonly call_rate: number | null;
 }
 
 export interface GridValueRate {
@@ -126,23 +143,80 @@ export interface ThresholdGrid {
   /** Resolved calls of the rule carrying grid outcomes. */
   readonly n: number;
   readonly values: readonly GridValueRate[];
-  readonly selection: { readonly value: number; readonly step: 1 | 2; readonly changes_rule: boolean; readonly note: string } | null;
 }
 
+export interface ThresholdSelection {
+  readonly rule: string;
+  readonly current: number;
+  readonly probe_n: number;
+  readonly shadow_n: number;
+  readonly value: number;
+  readonly path: "probe_band" | "probe_band+cross_check" | "fallback";
+  readonly changes_rule: boolean;
+  /** Each step taken, in order, for the report. */
+  readonly trace: readonly string[];
+}
+
+/** Grid values and base rates of one source for one rule (rate null when n = 0). */
+export interface GridSource {
+  readonly n: number;
+  readonly rate: (value: number) => number | null;
+}
+
+export const PROBE_BAND = [0.3, 0.7] as const;
+export const PROBE_MIN_N = 30;
+export const SHADOW_BAND = [0.15, 0.85] as const;
+export const SHADOW_MIN_N = 10;
+
 /**
- * The fixed selection rule (docs/PROPOSAL_RULE_THRESHOLDS.md): step 1, the value closest to the
- * current threshold with a base rate in [20%, 80%] and n ≥ 30; else step 2, the base rate closest
- * to 50% (ties to the value closer to the current threshold). Outcome base rates only.
+ * The fixed selection rule (docs/PROPOSAL_RULE_THRESHOLDS.md, refined 2026-12-06). Outcome base
+ * rates only; no model skill, veto or grounding rate is an input.
+ *   1. Probe band: the grid value closest to the current threshold with a probe base rate in
+ *      [30%, 70%] and probe n ≥ 30.
+ *   2. Cross-check: with ≥ 10 full-shadow calls, the shadow point base rate there must be in
+ *      [15%, 85%]; otherwise move one grid step toward 50% and re-check.
+ *   3. Fallback: the probe base rate closest to 50% (ties to the value closer to the current one).
+ * `grid` is ascending; `yesRisesWithValue` says which way the YES rate moves along it.
  */
-export function selectThreshold(values: readonly GridValueRate[], current: number, n: number): ThresholdGrid["selection"] {
-  const rated = values.filter((v): v is GridValueRate & { base_rate_yes: number } => v.base_rate_yes !== null);
-  if (rated.length === 0) return null;
-  const byDistance = (a: { value: number }, b: { value: number }): number => Math.abs(a.value - current) - Math.abs(b.value - current);
-  const step1 = n >= 30 ? rated.filter((v) => v.base_rate_yes >= 0.2 && v.base_rate_yes <= 0.8).sort(byDistance) : [];
-  const pick = step1[0];
-  if (pick) return { value: pick.value, step: 1, changes_rule: pick.value !== current, note: `n = ${n}; base rate ${pick.base_rate_yes}` };
-  const step2 = [...rated].sort((a, b) => Math.abs(a.base_rate_yes - 0.5) - Math.abs(b.base_rate_yes - 0.5) || byDistance(a, b))[0] as GridValueRate & { base_rate_yes: number };
-  return { value: step2.value, step: 2, changes_rule: step2.value !== current, note: `n = ${n}${n < 30 ? " (< 30: indicative only)" : ""}; no value in 20–80% with n ≥ 30; base rate ${step2.base_rate_yes} is closest to 50%` };
+export function selectThreshold(rule: string, grid: readonly number[], current: number, yesRisesWithValue: boolean, probe: GridSource, shadow: GridSource): ThresholdSelection | null {
+  if (probe.n === 0) return null;
+  const trace: string[] = [];
+  const dist = (v: number): number => Math.abs(v - current);
+  const out = (value: number, path: ThresholdSelection["path"]): ThresholdSelection => ({ rule, current, probe_n: probe.n, shadow_n: shadow.n, value, path, changes_rule: value !== current, trace });
+  const fallback = (): ThresholdSelection => {
+    const best = [...grid].sort((a, b) => Math.abs((probe.rate(a) ?? 0) - 0.5) - Math.abs((probe.rate(b) ?? 0) - 0.5) || dist(a) - dist(b))[0] as number;
+    trace.push(`fallback: probe base rate ${probe.rate(best)} at ${best} is closest to 50%`);
+    return out(best, "fallback");
+  };
+  const inBand = (x: number | null, band: readonly [number, number]): boolean => x !== null && x >= band[0] && x <= band[1];
+  const pick = probe.n >= PROBE_MIN_N ? [...grid].filter((v) => inBand(probe.rate(v), PROBE_BAND)).sort((a, b) => dist(a) - dist(b))[0] : undefined;
+  if (pick === undefined) {
+    trace.push(probe.n < PROBE_MIN_N ? `probe band: n = ${probe.n} < ${PROBE_MIN_N}` : "probe band: no value with a probe base rate in 30–70%");
+    return fallback();
+  }
+  trace.push(`probe band: ${pick} (probe base rate ${probe.rate(pick)}, n = ${probe.n})`);
+  if (shadow.n < SHADOW_MIN_N) {
+    trace.push(`cross-check: not applied (full shadow n = ${shadow.n} < ${SHADOW_MIN_N})`);
+    return out(pick, "probe_band");
+  }
+  let i = grid.indexOf(pick);
+  const seen = new Set<number>();
+  while (i >= 0 && i < grid.length && !seen.has(i)) {
+    seen.add(i);
+    const v = grid[i] as number;
+    const x = shadow.rate(v);
+    if (inBand(x, SHADOW_BAND)) {
+      trace.push(`cross-check: full-shadow base rate ${x} at ${v} is within 15–85%`);
+      return out(v, "probe_band+cross_check");
+    }
+    // Above 85%: step to the neighbour that lowers the YES rate; below 15%: the one that raises it.
+    const lower = (x ?? 0) > SHADOW_BAND[1];
+    const step = lower === yesRisesWithValue ? -1 : 1;
+    trace.push(`cross-check: full-shadow base rate ${x} at ${v} is outside 15–85%; one step toward 50%`);
+    i += step;
+  }
+  trace.push("cross-check: ran off the grid");
+  return fallback();
 }
 
 export interface DataReport {
@@ -151,6 +225,7 @@ export interface DataReport {
   readonly target_resolved_per_rule: number;
   readonly note: string;
   readonly sections: readonly SourceSection[];
+  readonly threshold_selection: readonly ThresholdSelection[];
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString().slice(0, 16) + "Z";
@@ -221,7 +296,14 @@ export function buildSourceSection(db: Db, source: Source, nowMs: number, cutoff
   // Funnel rates use only the time since the funnel existed.
   const funnelH = funnelTicks.first === null ? 0 : activeHoursBetween(starts, Math.max(funnelTicks.first, since), nowMs);
   const funnel_per_active_hour: Record<string, number> = {};
-  for (const f of funnelRows) funnel_per_active_hour[f.key] = funnelH > 0 ? r4(f.n / funnelH) : 0;
+  for (const f of funnelRows) if (!f.key.startsWith("rule:")) funnel_per_active_hour[f.key] = funnelH > 0 ? r4(f.n / funnelH) : 0;
+  const ruleCount = (rule: string, what: string): number => funnelRows.find((f) => f.key === `rule:${rule}:${what}`)?.n ?? 0;
+  const filters: RuleFilters[] = rep.rules.map(({ rule }) => {
+    const analysed = ruleCount(rule, "analysed");
+    const reviewed = ruleCount(rule, "skeptic_reviewed");
+    const c = { calls: ruleCount(rule, "call"), grounding_fail: ruleCount(rule, "grounding_fail"), analyst_fail: ruleCount(rule, "analyst_fail"), skeptic_veto: ruleCount(rule, "skeptic_veto"), gate_fail: ruleCount(rule, "gate_fail") };
+    return { rule, analysed, ...c, skeptic_reviewed: reviewed, grounding_failure_rate: analysed ? r4(c.grounding_fail / analysed) : null, skeptic_veto_rate: reviewed ? r4(c.skeptic_veto / reviewed) : null, call_rate: analysed ? r4(c.calls / analysed) : null };
+  });
   const abst = db.prepare(`SELECT stage, reason, COUNT(*) AS n FROM abstentions WHERE at_ms >= ? GROUP BY 1, 2`).all(since) as { stage: string; reason: string; n: number }[];
 
   // Extra resolved calls per rule if `perHour` more candidates reached the pipeline.
@@ -290,17 +372,14 @@ export function buildSourceSection(db: Db, source: Source, nowMs: number, cutoff
 
   // 4. Candidate-threshold grid (proposal input, not applied).
   const gridRows = db.prepare(`SELECT rule_id, grid_outcomes FROM shadow_calls WHERE source = ? AND status = 'RESOLVED' AND grid_outcomes IS NOT NULL AND decided_at * 1000 >= ?`).all(source, since) as { rule_id: number; grid_outcomes: string }[];
-  const threshold_grid: ThresholdGrid[] = [
-    { ruleId: 1, rule: "LP_HOLD_1H", unit: "USD removal cap" as const, grid: LP_CAP_GRID_USD as readonly number[], current: 5000 },
-    { ruleId: 2, rule: "NO_CRASH_1H", unit: "% retention floor" as const, grid: NO_CRASH_FLOOR_GRID_PCT as readonly number[], current: 50 },
-  ].map((g) => {
+  const threshold_grid: ThresholdGrid[] = GRIDS.map((g) => {
     const rows = gridRows.filter((x) => x.rule_id === g.ruleId).map((x) => JSON.parse(x.grid_outcomes) as Record<string, 0 | 1>);
     const n = rows.length;
     const values = g.grid.map((v) => {
       const yes = rows.filter((o) => o[String(v)] === 1).length;
       return { value: v, yes, base_rate_yes: n ? r4(yes / n) : null, wilson95: wilson(yes, n) };
     });
-    return { rule: g.rule, unit: g.unit, current: g.current, n, values, selection: selectThreshold(values, g.current, n) };
+    return { rule: g.rule, unit: g.unit, current: g.current, n, values };
   });
 
   return {
@@ -314,7 +393,19 @@ export function buildSourceSection(db: Db, source: Source, nowMs: number, cutoff
     funnel_per_active_hour,
     calibration,
     threshold_grid,
+    filters,
   };
+}
+
+/** The candidate-threshold grids; YES rises with the LP cap and falls with the NO_CRASH floor. */
+const GRIDS = [
+  { ruleId: 1, rule: "LP_HOLD_1H", unit: "USD removal cap" as const, grid: LP_CAP_GRID_USD as readonly number[], current: 5000, yesRises: true },
+  { ruleId: 2, rule: "NO_CRASH_1H", unit: "% retention floor" as const, grid: NO_CRASH_FLOOR_GRID_PCT as readonly number[], current: 50, yesRises: false },
+];
+
+function gridSource(section: SourceSection | undefined, rule: string): GridSource {
+  const g = section?.threshold_grid.find((x) => x.rule === rule);
+  return { n: g?.n ?? 0, rate: (v) => g?.values.find((x) => x.value === v)?.base_rate_yes ?? null };
 }
 
 function activeHoursBetween(starts: readonly number[], fromMs: number, toMs: number): number {
@@ -330,12 +421,19 @@ function activeHoursBetween(starts: readonly number[], fromMs: number, toMs: num
 }
 
 export function buildDataReport(dbs: { shadow: Db; probe: Db | null }, nowMs: number, cutoffMs = CUTOFF_MS): DataReport {
+  const probe = dbs.probe ? buildSourceSection(dbs.probe, "probe", nowMs, cutoffMs) : undefined;
+  const shadow = buildSourceSection(dbs.shadow, "shadow", nowMs, cutoffMs);
+  const sections = [...(probe ? [probe] : []), shadow];
   return {
     generated_at: new Date(nowMs).toISOString(),
     cutoff: new Date(cutoffMs).toISOString(),
     target_resolved_per_rule: TARGET_RESOLVED,
     note: `Aggregates only (shadow mode, no chain writes). Base rates are shares of YES among resolved calls with Wilson 95% intervals. Rates are per active hour (gaps between ticks over 15 min excluded). The sealed projection assumes the first sealed call at ${new Date(ASSUMED_FIRST_SEAL_MS).toISOString().slice(0, 16)}Z, Actions ticks every 13 min with at most 3 candidates each, and this shadow's calls per candidate and void rate; it ignores the LP coverage gate, which sealed LP_HOLD_1H calls also need. No projection is made below ${MIN_ACTIVE_HOURS} active hours. Funnel counts are pool checks (a pool is re-checked hourly), so relaxation gains are upper bounds.`,
-    sections: [...(dbs.probe ? [buildSourceSection(dbs.probe, "probe", nowMs, cutoffMs)] : []), buildSourceSection(dbs.shadow, "shadow", nowMs, cutoffMs)],
+    sections,
+    threshold_selection: GRIDS.flatMap((g) => {
+      const sel = selectThreshold(g.rule, g.grid, g.current, g.yesRises, gridSource(probe, g.rule), gridSource(shadow, g.rule));
+      return sel ? [sel] : [];
+    }),
   };
 }
 
@@ -368,12 +466,21 @@ export function dataReportMarkdown(r: DataReport): string {
       for (const b of c.buckets) L.push(`| ${b.bucket} | ${b.n} | ${b.yes} | ${b.mean_raw_p_bps} | ${pct(b.observed_yes)} | ${ci(b.wilson95)} |`);
       L.push("");
     }
-    L.push("", `### 4. Candidate-threshold grid (${s.source === "probe" ? "selection basis" : "for information; the selection uses the probe"})`, "");
+    L.push("", `### 4. Candidate-threshold grid (${s.source === "probe" ? "primary source of the selection" : "cross-check source of the selection"})`, "");
     for (const g of s.threshold_grid) {
       L.push(`${g.rule}, ${g.unit} (current ${g.current}), n = ${g.n}:`, "", "| Value | YES | Base rate | Wilson 95% |", "|---|---|---|---|");
       for (const v of g.values) L.push(`| ${v.value}${v.value === g.current ? " (current)" : ""} | ${v.yes} | ${pct(v.base_rate_yes)} | ${ci(v.wilson95)} |`);
-      L.push("", g.selection ? `Selection: ${g.selection.value} (step ${g.selection.step}; ${g.selection.changes_rule ? "would need a new rule_id by addendum" : "no change"}). ${g.selection.note}.` : "Selection: none (no resolved call with grid outcomes yet).", "");
+      L.push("");
     }
+    if (s.source === "shadow") {
+      L.push("### 5. Filters per rule (shown for context; not an input to the threshold selection)", "", "Counts since the counters began (D75), for candidates that reached the analyst stage with the rule open.", "", "| Rule | Analysed | Grounding failed | Grounding-failure rate | Skeptic reviewed | Vetoed | Veto rate | Other gate failed | Analyst failed | Calls | Call rate |", "|---|---|---|---|---|---|---|---|---|---|---|");
+      for (const f of s.filters) L.push(`| ${f.rule} | ${f.analysed} | ${f.grounding_fail} | ${pct(f.grounding_failure_rate)} | ${f.skeptic_reviewed} | ${f.skeptic_veto} | ${pct(f.skeptic_veto_rate)} | ${f.gate_fail} | ${f.analyst_fail} | ${f.calls} | ${pct(f.call_rate)} |`);
+    }
+  }
+  L.push("", "## Threshold selection (proposal input; docs/PROPOSAL_RULE_THRESHOLDS.md)", "");
+  if (r.threshold_selection.length === 0) L.push("None yet: no resolved probe call carries grid outcomes.");
+  for (const t of r.threshold_selection) {
+    L.push(`- ${t.rule}: ${t.value} (current ${t.current}; ${t.changes_rule ? "would need a new rule_id by addendum" : "no change"}). Path: ${t.path}; probe n = ${t.probe_n}${t.probe_n < PROBE_MIN_N ? " (indicative only)" : ""}, full-shadow n = ${t.shadow_n}. ${t.trace.join("; ")}.`);
   }
   return `${L.join("\n")}\n`;
 }

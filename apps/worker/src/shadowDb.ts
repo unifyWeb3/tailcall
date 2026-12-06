@@ -54,6 +54,18 @@ export class ShadowDb {
     })();
   }
 
+  /**
+   * Per-rule filter counts in the funnel table (D75), keys `rule:<RULE>:<what>`: analysed (the rule
+   * was open when the analyst stage was reached), the outcome (call, grounding_fail, skeptic_veto,
+   * gate_fail, analyst_fail) and skeptic_reviewed. Counts only; no pool or value.
+   */
+  countRule(tick: number, atMs: number, rule: string, outcome: string, skepticReviewed: boolean): void {
+    const up = this.db.prepare(`INSERT INTO funnel (tick, at_ms, key, n) VALUES (?, ?, ?, 1) ON CONFLICT(tick, key) DO UPDATE SET n = n + 1`);
+    this.db.transaction(() => {
+      for (const k of ["analysed", outcome, ...(skepticReviewed ? ["skeptic_reviewed"] : [])]) up.run(tick, atMs, `rule:${rule}:${k}`);
+    })();
+  }
+
   constructor(readonly db: Db) {}
 
   meta(k: string): string | undefined {

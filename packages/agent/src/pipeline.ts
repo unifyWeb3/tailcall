@@ -87,6 +87,19 @@ export interface PipelineResult {
   /** Runs that failed verification or the schema. Logged only; never on the card or in p. */
   readonly failedRuns: readonly FailedRun[];
   readonly llmCalls: number;
+  /**
+   * How far each open rule got once the analyst stage was reached (aggregate counts for the data
+   * report: grounding-failure and skeptic-veto rates per rule). Absent when the candidate stopped
+   * before the analyst.
+   */
+  readonly ruleTally?: readonly RuleTally[];
+}
+
+export interface RuleTally {
+  readonly rule: RuleName;
+  /** analyst_fail: no valid, single-model answer; grounding_fail: the verifier rejected the runs. */
+  readonly outcome: "analyst_fail" | "grounding_fail" | "skeptic_veto" | "gate_fail" | "call";
+  readonly skepticReviewed: boolean;
 }
 
 export interface GroundingRound {
@@ -291,15 +304,16 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     }
     const firstPass: boolean | null = rounds[0] && rounds[0].answered > 0 ? rounds[0].passed >= minPassingRuns(runs) : null;
     const grounding0 = { first_pass: firstPass, rounds, rejected: [] as string[] };
-    const evidenceOnly = (reason: string): PipelineResult => {
+    const evidenceOnly = (reason: string, outcome: "analyst_fail" | "grounding_fail"): PipelineResult => {
       const res = abstain("grounding", reason, set1, f1);
-      return { ...res, card: { ...res.card, status: "evidence_only", grounding: { ...grounding0, final: false } }, firstPassGrounded: firstPass, rounds, failedRuns };
+      const ruleTally = openRules.map((rule) => ({ rule, outcome, skepticReviewed: false }));
+      return { ...res, card: { ...res.card, status: "evidence_only", grounding: { ...grounding0, final: false } }, firstPassGrounded: firstPass, rounds, failedRuns, ruleTally };
     };
-    if (rounds.every((r) => r.answered === 0)) return evidenceOnly("analyst returned no valid answer");
-    if (!chosenRun) return evidenceOnly(`fewer than ${minPassingRuns(runs)} of ${runs} analyst runs passed verification, after one retry`);
-    if (mixedModels) return evidenceOnly("the passing analyst runs came from more than one model");
+    if (rounds.every((r) => r.answered === 0)) return evidenceOnly("analyst returned no valid answer", "analyst_fail");
+    if (!chosenRun) return evidenceOnly(`fewer than ${minPassingRuns(runs)} of ${runs} analyst runs passed verification, after one retry`, "grounding_fail");
+    if (mixedModels) return evidenceOnly("the passing analyst runs came from more than one model", "analyst_fail");
     const model = chosenRun.model;
-    if (!model) return evidenceOnly("the analyst run names no model");
+    if (!model) return evidenceOnly("the analyst run names no model", "analyst_fail");
     const verification = chosenRun.verification;
     // What is published and what the skeptic sees: the chosen passing run's claims and summary,
     // with the sealed p (median of the passing runs) per rule.
@@ -332,6 +346,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
   // 7. Gates per rule.
   const calls: CallDecision[] = [];
   const rules: CardRuleDecision[] = [];
+  const ruleTally: RuleTally[] = [];
   for (const rule of openRules) {
     const call = analyst.calls.find((x) => x.rule === rule);
     const verdict = verdicts.find((x) => x.rule === rule);
@@ -355,6 +370,11 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     const pRuns = ens?.runs ?? [];
     const spreadBps = ens?.spreadBps ?? 0;
     rules.push({ rule, decision: call && gates.pass ? "call" : "no_call", p_bps: call?.p_bps ?? null, p_runs: pRuns, spread_bps: ens ? spreadBps : null, failures, skeptic: verdict ? { veto: verdict.veto, reason } : null });
+    ruleTally.push({
+      rule,
+      outcome: call && gates.pass ? "call" : verdict?.veto === true ? "skeptic_veto" : !v2.grounded ? "grounding_fail" : "gate_fail",
+      skepticReviewed: verdict !== undefined,
+    });
     if (call && gates.pass) {
       const ruleId = RULES[rule];
       const kE4 = constant ? CALIBRATION_K_OFF_E4 : (deps.calibrationKE4 ?? CALIBRATION_K_OFF_E4);
@@ -390,5 +410,5 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     // Only the chosen (passing) run's re-verification on fresh evidence can add rejections here.
     grounding: { ...grounding0, final: v2.grounded, rejected: v2.grounded ? [] : feedbackOf(v2) },
   };
-  return { card, calls, abstentions, firstPassGrounded: firstPass, rounds, failedRuns, llmCalls, refreshed };
+  return { card, calls, abstentions, firstPassGrounded: firstPass, rounds, failedRuns, llmCalls, refreshed, ruleTally };
 }

@@ -121,6 +121,11 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     expect(seen.filter((s) => s.role === "analyst")).toHaveLength(6);
     expect(seen.some((s) => s.role === "skeptic")).toBe(false);
     expect(r.card.features.length).toBeGreaterThan(10);
+    // D75 tally: both open rules count as grounding failures, never reviewed by the skeptic.
+    expect(r.ruleTally).toEqual([
+      { rule: "LP_HOLD_1H", outcome: "grounding_fail", skepticReviewed: false },
+      { rule: "NO_CRASH_1H", outcome: "grounding_fail", skepticReviewed: false },
+    ]);
   });
 
   // D57: only verifier-passing runs count. The failing run carries a wrong asserted value (so it
@@ -382,6 +387,10 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     expect(nc?.decision).toBe("no_call");
     expect(nc?.skeptic).toEqual({ veto: true, reason: "Sellers dominate the last hour." });
     expect(r.abstentions.some((a) => a.reason === "skeptic: skeptic veto")).toBe(true);
+    expect(r.ruleTally).toEqual([
+      { rule: "LP_HOLD_1H", outcome: "call", skepticReviewed: true },
+      { rule: "NO_CRASH_1H", outcome: "skeptic_veto", skepticReviewed: true },
+    ]);
   });
 
   it("LLM endpoint down: degrades to an evidence-only card, never a guess", async () => {
@@ -390,6 +399,8 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     const r = await runPipeline(cand(p), deps);
     expect(r.card.status).toBe("evidence_only");
     expect(r.calls).toHaveLength(0);
+    // An unreachable model is not a grounding failure.
+    expect(r.ruleTally?.every((t) => t.outcome === "analyst_fail")).toBe(true);
   });
 
   it("skeptic failure fails the skeptic gate", async () => {
@@ -398,6 +409,7 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     const r = await runPipeline(cand(p), deps);
     expect(r.calls).toHaveLength(0);
     expect(r.card.status).toBe("no_call");
+    expect(r.ruleTally?.map((t) => [t.outcome, t.skepticReviewed])).toEqual([["gate_fail", false], ["gate_fail", false]]);
   });
 
   it("universe pre-gate: young pool or bonding curve abstains before any LLM call", async () => {
