@@ -238,3 +238,30 @@ values; no Coingecko response appears in this file.
 }
 ```
 <!-- vectors:end -->
+
+## 10. The on-chain program (`programs/tailcall`, M3)
+
+Program id `3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB` (devnet only; a new Tailcall key).
+Anchor 1.2.2. Integers little-endian; instruction data is the Anchor discriminator
+(`sha256("global:<name>")[0..8]`) followed by Borsh arguments.
+
+| Account | Seeds | Fields |
+|---|---|---|
+| `Agent` | `["agent", authority]` | authority, resolver, name (≤ 32 bytes), calls_committed, calls_revealed, calls_resolved, calls_unresolvable, brier_sum_e8 (u128), wins, last_commit_slot, bump |
+| `Call` | `["call", agent PDA, call_id u64 LE]` | agent, call_id, commitment, evidence_root, evidence_count, rule_id, t0, horizon_ts, committed_ts, committed_slot, status, p_bps, outcome (Option<bool>), resolution_evidence_hash, reason_code, revealed_ts, final_ts, bump |
+
+`authority` is the agent's signing key; it is the `agent` inside call_id (section 3) and the
+commitment (section 5). Status moves only Committed → Revealed → Resolved | Unresolvable.
+
+| Instruction | Signer | Checks |
+|---|---|---|
+| `init_agent(name, resolver)` | authority | name 1–32 bytes; `init` on the Agent PDA |
+| `commit_call(call_id, commitment, evidence_root, evidence_count, rule_id, horizon_ts)` | authority | rule_id in the registry (section 4); t0 = horizon_ts − the rule's horizon is minute-aligned; **chain time ≤ t0** (D28), which also puts horizon_ts in the future; t0 − chain time ≤ 900 s; `init` on the Call PDA, so a second commit of a call_id fails. Stores chain time and slot; `calls_committed` += 1 |
+| `reveal_call(call_id, canonical_call_bytes, salt, p_bps)` | anyone (relay) | status Committed; 99 bytes, version 1; rule_id, t0 and horizon_ts equal the commit's; p_bps equals the bytes' and is in 100–9900; threshold_param equals the rule's registered value; call_id = section 3 over (authority, pool, rule_id, t0); commitment = section 5 over (authority, call_id, bytes, salt) |
+| `resolve_call(call_id, outcome, resolution_evidence_hash)` | the agent's resolver | status Revealed; chain time ≥ horizon_ts; brier_e8 (section 8) added to brier_sum_e8; `calls_resolved` += 1; `wins` += outcome |
+| `mark_unresolvable(call_id, reason_code)` | the agent's resolver | status Revealed; chain time ≥ horizon_ts + 6 h; reason_code 1 GONE, 2 API, 3 INVALID, 4 NO_DATA; `calls_unresolvable` += 1. Excluded from scoring |
+
+Every instruction emits an event. A committed call that is never revealed stays visible as
+`Committed`; it cannot be marked unresolvable, so it cannot leave the public count quietly.
+Terms-safe mode: the worker writes `evidence_root`, `evidence_count` and
+`resolution_evidence_hash` as zeros.

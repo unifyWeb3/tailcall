@@ -1,0 +1,20 @@
+[toolchain]
+anchor_version = "1.2.2"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+tailcall = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB"
+
+[programs.devnet]
+tailcall = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB"
+
+[provider]
+cluster = "localnet"
+# Tailcall's own deployer key, outside the repository (never another project's key; D76).
+wallet = "~/.config/tailcall/keys/deployer.json"
+
+[scripts]
+test = "cargo test -p tailcall"

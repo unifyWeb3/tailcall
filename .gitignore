@@ -25,3 +25,7 @@ dist/
 coverage/
 *.tsbuildinfo
 .vitest-cache/
+# Anchor / Rust build output and local validator ledgers
+/target/
+test-ledger/
+.anchor/

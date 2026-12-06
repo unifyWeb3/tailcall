@@ -4,6 +4,9 @@ import { P_BPS_MAX, P_BPS_MIN } from "./commitment.js";
 
 export type UnresolvableCode = "GONE" | "API" | "INVALID" | "NO_DATA";
 
+/** On-chain reason codes of `mark_unresolvable` (docs/HASHING.md section 10; programs/tailcall). */
+export const UNRESOLVABLE_REASON_CODES: Readonly<Record<UnresolvableCode, number>> = { GONE: 1, API: 2, INVALID: 3, NO_DATA: 4 };
+
 export type CallFinal =
   | { readonly kind: "resolved"; readonly pBps: number; readonly outcome: boolean }
   | { readonly kind: "unresolvable"; readonly code: UnresolvableCode }

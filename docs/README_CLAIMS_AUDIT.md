@@ -26,7 +26,7 @@ Draft 2026-12-06 (commit after `9fae43e`). "Code" means the claim holds by const
 | Paid API returns our own fields only; never proxies | packages/core/src/paidApi.ts | packages/core/test/terms.test.ts | ok (API is M6) |
 | `pnpm recheck` (planned; not in the README until built, ruling 2026-12-06) | not built | none | planned |
 | Lineage: gates, skeptic, verifier | packages/agent/src/gates.ts, pipeline.ts, verifier.ts | pipeline.test.ts, verifier.test.ts | ok |
-| Lineage: sender-bound commitments | docs/HASHING.md, packages/core/src/commitment.ts | packages/core/test/vectors.test.ts | ok (program is M3) |
+| Lineage: sender-bound commitments, checked on chain by `programs/tailcall`; not yet on devnet | programs/tailcall/src/lib.rs `reveal_call`, packages/core/src/commitment.ts | programs/tailcall/tests/program.rs "copy_attack…", "hashing_matches_the_published_vectors"; packages/chain/test/program.test.ts; packages/core/test/vectors.test.ts | ok; update the wording at the devnet deploy |
 | Lineage: claim ledger, addenda, decision log | docs/CLAIM_LEDGER.md, addenda, docs/DECISIONS.md | n/a (documents) | ok |
 | Lineage: Hindsight credibility weight defined in the claim ledger | docs/CLAIM_LEDGER.md section 4 | n/a until M5 computes it | ok; "the scoring script shows it beside each result" is added only once M5 does (D72) |
 | Licence: MIT, our code only | LICENSE | n/a | ok |

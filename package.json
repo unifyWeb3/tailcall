@@ -24,7 +24,8 @@
     "llm:compare": "tsx packages/agent/src/cli/compare.ts",
     "shadow:clock-start": "tsx apps/worker/src/main.ts clock-start",
     "probe:report": "tsx apps/worker/src/main.ts report --probe",
-    "data:report": "tsx apps/worker/src/main.ts data-report"
+    "data:report": "tsx apps/worker/src/main.ts data-report",
+    "chain:smoke": "tsx packages/chain/src/cli/smoke.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

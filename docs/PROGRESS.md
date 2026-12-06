@@ -253,3 +253,59 @@ interval.
 - **Flip and section 16 (D72):** README claims audit, docs/README_CLAIMS_AUDIT.md (draft: 3 open
   rows: endpoint allowlist without a test, probe-store purge without a test, `pnpm recheck` not
   built).
+
+## M3: Anchor program (2026-12-06; devnet deploy pending)
+
+Released by human ruling 2026-12-06 (point 4). Section 8 as amended: the 99-byte call layout with
+`threshold_param` u32, `committed_ts ≤ t0` (D28), the append-only rule registry, the
+`calls_committed` counter and `mark_unresolvable` with reason codes. Details in docs/HASHING.md
+section 10 and D76.
+
+**Built.** `programs/tailcall` (Anchor 1.2.2; Rust 1.89.0; platform-tools v1.57). Program id
+`3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB` (a new Tailcall key). `target/deploy/tailcall.so`:
+193,008 bytes, sha256 `ec5f95105b7586f93b880a739362cfd71d1e7f2a85ed0cf94f0a9a446deb1757`. Solana
+autofixer: no issues.
+
+**Program tests: 12 of 12 pass on LiteSVM** (`cargo test -p tailcall --test program`, 5.6 s):
+- happy path: commit, relayed reveal, resolve, counters and an event;
+- hash mismatch;
+- wrong salt;
+- copy attack: agent B can never reveal A's commitment, by call_id binding or by hash;
+- double commit of a call_id: refused, nothing changed;
+- commit timing: past horizon, commit 1 s after t0 refused, exactly at t0 allowed, t0 more than
+  900 s ahead, unaligned t0, unknown rule ids 0 and 3;
+- reveal checks: unregistered threshold, wrong p, 98-byte call, double reveal;
+- resolve before reveal, before horizon, by the agent's own key, by a stranger; reveal and
+  resolve after resolve;
+- `mark_unresolvable`: unrevealed, before grace, bad reason codes, non-resolver; then resolve
+  fails, and the call is counted;
+- PDA seeds do not collide;
+- Brier fixed point against the reference vectors, every p from 100 to 9900, summed on chain;
+- the HASHING.md vectors computed with the program's own functions.
+
+**Client.** `packages/chain` (`@solana/kit` 8.6.0): 4 vitest tests tie it to the Rust source
+(program id, error order, rule registry, reason codes, HASHING vectors, encoding, decoding).
+
+**End to end on a local `solana-test-validator` (4.1.2).** `solana program deploy` with the Tailcall
+deployer key (upgrade authority `6brreydC3kkG5BYELWYC3vBpFRYQTHd4ha2KEgrBiAFH`), then
+`pnpm chain:smoke --url http://127.0.0.1:8899`:
+- init_agent, commit and a reveal relayed by a third party;
+- a second commit was refused ("already in use");
+- resolve before the horizon was refused (`BeforeHorizon`);
+- the call account shows `committed_ts` 1796582315 ≤ t0 1796582520, the commitment matches the
+  TypeScript one, and the evidence fields are zeros; the agent has `calls_committed` 1.
+
+That run used the build before the final lock file. The binary above (`ec5f9510…`) has not been
+deployed anywhere. Repeat the local smoke run on it before the devnet deploy.
+
+**Not done:**
+- **Devnet deploy and the one real commit.** Held by the human ("do not deploy yet",
+  2026-12-06). Devnet airdrops were also rate-limited at 04:55, 18:27 and about 19:50 UTC.
+- **Funding needed** (public devnet; new Tailcall keys only):
+  - deployer `6brreydC3kkG5BYELWYC3vBpFRYQTHd4ha2KEgrBiAFH`: about 2.7 SOL (program account
+    1.3445 SOL measured locally, plus the same again for the deploy buffer);
+  - demo agent `5wzEzpDFarqpnxT1mUGh6aapPJumzUJ2dJNQJQ4aC18w`: about 0.05 SOL;
+  - production agent `EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD`: about 0.1 SOL;
+  - resolver `BxgxDhwcSC5C2jKBYZXcjdXbW6xkcgTzvdYBpiwaHnvm`: about 0.01 SOL.
+- **CI.** It does not build the program or run the Rust tests (no Solana toolchain in the
+  Actions image). They run locally; the vitest tie-in runs in CI.
