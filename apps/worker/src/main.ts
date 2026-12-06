@@ -4,7 +4,7 @@
 //   worker report              print the aggregates-only shadow report
 // Only shadow mode exists until M4 adds the outbox and chain writes; without --shadow the worker
 // refuses to start. SIGTERM/SIGINT abort in-flight I/O and exit within 10 s.
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ConfigError } from "@tailcall/core";
@@ -102,7 +102,21 @@ async function main(): Promise<number> {
 
     const writeSpreadLedger = (): void =>
       writeFileAtomic(join(root, "ledger", "shadow-spread.json"), new TextEncoder().encode(`${JSON.stringify(buildSpreadLedger(rt.db, realClock.nowMs()), null, 2)}\n`));
-    const deps = { rt, sdb, llm, clock: realClock, log, mode: once ? ("once" as const) : ("daemon" as const), seeded: seededRng, probe };
+    // --once (D69): breakers persist between processes in TICK_STATE_DIR (default data/tick-state;
+    // the M4 workflow points it at its checkout of the tick-state branch). The daemon is unchanged.
+    const stateDir = env["TICK_STATE_DIR"] ?? join(cfg.dataDir, "tick-state");
+    if (once) mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+    const deps = {
+      rt,
+      sdb,
+      llm,
+      clock: realClock,
+      log,
+      mode: once ? ("once" as const) : ("daemon" as const),
+      seeded: seededRng,
+      probe,
+      ...(once ? { onceGuards: { breakerFile: join(stateDir, "llm-breakers.json") } } : {}),
+    };
     if (once) {
       const s = await shadowTick(deps, tickCfg, stop.signal);
       if (!probe) writeSpreadLedger();

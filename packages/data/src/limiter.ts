@@ -79,12 +79,42 @@ export class CircuitBreaker {
 
   onFailure(): void {
     this.failures++;
-    if (this.stateValue === "half_open" || this.failures >= this.threshold) {
-      this.stateValue = "open";
-      this.openedAt = this.clock.nowMs();
-      this.probeInFlight = false;
-    }
+    if (this.stateValue === "half_open" || this.failures >= this.threshold) this.trip();
   }
+
+  /** Opens the breaker now, whatever the count (a failed health probe, D69). */
+  trip(): void {
+    this.failures = Math.max(this.failures, this.threshold);
+    this.stateValue = "open";
+    this.openedAt = this.clock.nowMs();
+    this.probeInFlight = false;
+  }
+
+  /** Serializable state, for a worker that runs one tick per process (D69). */
+  snapshot(): BreakerSnapshot {
+    const state = this.state;
+    return { failures: this.failures, state, open_until_ms: state === "open" ? this.openedAt + this.cooldownMs : null };
+  }
+
+  /** Restores a snapshot. An open breaker whose cooldown has passed comes back half-open. */
+  restore(s: BreakerSnapshot): void {
+    this.failures = s.failures;
+    this.probeInFlight = false;
+    if (s.state === "closed") {
+      this.stateValue = "closed";
+      return;
+    }
+    // Half-open and open are both stored as "open until"; the getter turns it half-open once due.
+    this.stateValue = "open";
+    this.openedAt = (s.open_until_ms ?? this.clock.nowMs()) - this.cooldownMs;
+  }
+}
+
+export interface BreakerSnapshot {
+  readonly failures: number;
+  readonly state: BreakerState;
+  /** Unix ms when an open breaker turns half-open; null when not open. */
+  readonly open_until_ms: number | null;
 }
 
 /** Retry-After as milliseconds: delta-seconds or an HTTP date. Undefined if absent or unparsable. */

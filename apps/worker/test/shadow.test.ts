@@ -3,13 +3,16 @@
 import { afterEach, describe, expect, it } from "vitest";
 import pino from "pino";
 import { createLogger, seededRng, type ProviderRequest, type Runtime } from "@tailcall/data";
-import { LlmClient, samplePools, SyntheticProvider, SyntheticStatus, type AnalystOutput, type SyntheticPool } from "@tailcall/agent";
+import { LLM_BREAKER_COOLDOWN_MS, LLM_BREAKER_THRESHOLD, LLM_HEALTH_TIMEOUT_MS, LLM_TIMEOUT_MS, LlmClient, samplePools, type LlmFetch, SyntheticProvider, SyntheticStatus, type AnalystOutput, type SyntheticPool } from "@tailcall/agent";
 import { harness, seedKeyStatus, type Harness } from "../../../packages/data/test/helpers.js";
 import { fakeLlm } from "../../../packages/agent/test/fakeLlm.js";
 import { buildReport, buildSpreadLedger } from "../src/report.js";
 import { DEFAULT_SCOUT, orderSeedOf, seededShuffle } from "../src/scout.js";
 import { ShadowDb } from "../src/shadowDb.js";
-import { shadowTick, type TickConfig } from "../src/tick.js";
+import { ONCE_TICK_BUDGET_MS, shadowTick, type TickConfig } from "../src/tick.js";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 let h: Harness | undefined;
 afterEach(() => h?.cleanup());
@@ -301,5 +304,112 @@ describe("shadow runner (synthetic)", () => {
     expect(probe.llm.calls).toBe(0);
     // The full-shadow report of the same database counts none of them.
     for (const r of buildReport(h!.db, h!.clock.nowMs()).rules) expect(r.calls).toBe(0);
+  });
+
+  describe("D69 --once guards (breaker state across processes, health probe, tick budget)", () => {
+    const answers = fakeLlm((role) =>
+      role === "planner"
+        ? { requests: [] }
+        : role === "analyst"
+          ? { calls: [{ rule: "LP_HOLD_1H", p_bps: 8000 }, { rule: "NO_CRASH_1H", p_bps: 9000 }], claims: [{ feature: "reserve_usd", text: "Reserve is $48.3k.", asserted_value: pool().reserveUsd, comparator: "eq", tolerance: "0" }, { feature: "mint_authority", text: "Mint authority is revoked.", asserted_value: "no", comparator: "eq", tolerance: "0" }], summary: "Steady pool." }
+          : { verdicts: [{ rule: "LP_HOLD_1H", veto: false, reason: "ok" }, { rule: "NO_CRASH_1H", veto: false, reason: "ok" }] },
+    );
+    /** A provider that is down: every request hangs for its full timeout, then fails. */
+    function endpoint(down: Set<string>, sent: string[], upDelayMs = 0): LlmFetch {
+      return async (url, init) => {
+        const body = JSON.parse(init.body) as { model: string; max_tokens: number };
+        sent.push(body.model);
+        if (down.has(body.model)) {
+          h!.clock.advance(body.max_tokens === 16 ? LLM_HEALTH_TIMEOUT_MS : LLM_TIMEOUT_MS);
+          throw new Error("simulated timeout");
+        }
+        h!.clock.advance(upDelayMs);
+        return answers.fetch(url, init);
+      };
+    }
+    const world = (): World => ({ pool: pool(), ohlcvStatus: 200, crashLow: null, lpPages: [] });
+    const freshProcess = (f: LlmFetch, sdb: ShadowDb, models: string[]): LlmClient => {
+      const [model, ...fallbacks] = models as [string, ...string[]];
+      return new LlmClient({ baseUrl: "https://llm.invalid/v1", model, fallbacks, timeoutMs: LLM_TIMEOUT_MS }, "fake-llm-key-000000", f, h!.clock, (x) => sdb.logLlm(h!.clock.nowMs(), x));
+    };
+
+    it("a down primary: tick 1 pays one 8 s probe; ticks 2 and 3 skip it without a request or a wait; after the cooldown one half-open probe", async () => {
+      const { rt, sdb } = setup(world());
+      const dir = mkdtempSync(join(tmpdir(), "tailcall-state-"));
+      const breakerFile = join(dir, "llm-breakers.json");
+      const sent: string[] = [];
+      const f = endpoint(new Set(["down/model"]), sent);
+      const tick = async () => {
+        sent.length = 0;
+        const llm = freshProcess(f, sdb, ["down/model", "up/model"]);
+        const t = h!.clock.nowMs();
+        const s = await shadowTick({ rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once", seeded: seededRng, onceGuards: { breakerFile } }, cfg);
+        return { s, waitedMs: h!.clock.nowMs() - t, toDown: sent.filter((m) => m === "down/model").length, saved: (JSON.parse(readFileSync(breakerFile, "utf8")) as { breakers: { model: string; state: string; open_until_ms: number | null }[] }).breakers };
+      };
+      try {
+        const t1 = await tick();
+        expect(t1.toDown).toBe(1);
+        expect(t1.waitedMs).toBe(LLM_HEALTH_TIMEOUT_MS);
+        expect(t1.s.health?.map((x) => [x.model, x.status])).toEqual([["down/model", "failed"], ["up/model", "ok"]]);
+        expect(t1.s).toMatchObject({ analysed: 1, calls: 2, errors: 0 });
+        expect(h!.db.prepare(`SELECT DISTINCT model FROM shadow_calls`).all()).toEqual([{ model: "up/model" }]);
+        const openUntil = t1.saved.find((b) => b.model === "down/model")?.open_until_ms ?? 0;
+        expect(t1.saved).toEqual([{ model: "down/model", failures: LLM_BREAKER_THRESHOLD, state: "open", open_until_ms: openUntil }, { model: "up/model", failures: 0, state: "closed", open_until_ms: null }]);
+        // The file holds model ids and counts only.
+        expect(readFileSync(breakerFile, "utf8")).not.toContain("fake-llm-key");
+
+        for (const n of [2, 3]) {
+          h!.clock.advance(3 * 60_000);
+          const t = await tick();
+          expect(t.toDown, `tick ${n}`).toBe(0);
+          expect(t.waitedMs, `tick ${n}`).toBe(0);
+          expect(t.s.health?.map((x) => [x.model, x.status])).toEqual([["down/model", "skipped"], ["up/model", "ok"]]);
+          expect(t.saved.find((b) => b.model === "down/model")?.open_until_ms).toBe(openUntil);
+        }
+
+        h!.clock.advance(openUntil - h!.clock.nowMs());
+        const t4 = await tick();
+        expect(t4.toDown).toBe(1);
+        expect(t4.s.health?.[0]?.status).toBe("failed");
+        expect(t4.saved.find((b) => b.model === "down/model")?.open_until_ms).toBe(openUntil + LLM_HEALTH_TIMEOUT_MS + LLM_BREAKER_COOLDOWN_MS); // re-opened when the 8 s probe failed
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("every model down: the tick abstains fast, with no scouting and no credits", async () => {
+      const { rt, sdb } = setup(world());
+      const dir = mkdtempSync(join(tmpdir(), "tailcall-state-"));
+      try {
+        const sent: string[] = [];
+        const llm = freshProcess(endpoint(new Set(["a/1", "b/2"]), sent), sdb, ["a/1", "b/2"]);
+        const s = await shadowTick({ rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once", seeded: seededRng, onceGuards: { breakerFile: join(dir, "b.json") } }, cfg);
+        expect(s).toMatchObject({ listed: 0, analysed: 0, calls: 0, errors: 0, creditsThisTick: 0 });
+        expect(sent).toEqual(["a/1", "b/2"]);
+        expect(h!.db.prepare(`SELECT reason FROM abstentions WHERE stage = 'llm'`).all()).toEqual([{ reason: "no model passed the health probe" }]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("the 4-minute budget: once spent, no new candidate starts", async () => {
+      const { rt, sdb } = setup(world());
+      const dir = mkdtempSync(join(tmpdir(), "tailcall-state-"));
+      try {
+        // The only model answers its health probe after 4 minutes.
+        const llm = freshProcess(endpoint(new Set(), [], ONCE_TICK_BUDGET_MS), sdb, ["slow/model"]);
+        const s = await shadowTick({ rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once", seeded: seededRng, onceGuards: { breakerFile: join(dir, "b.json") } }, cfg);
+        expect(s).toMatchObject({ prefiltered: 1, analysed: 0, calls: 0, budgetStopped: true });
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it("the daemon is unchanged: no health probe, no breaker file", async () => {
+      const { rt, sdb, llm } = setup(world());
+      const s = await shadowTick({ rt, sdb, llm, clock: h!.clock, log: quiet, mode: "daemon", seeded: seededRng }, cfg);
+      expect(s.health).toBeUndefined();
+      expect(h!.db.prepare(`SELECT COUNT(*) AS n FROM llm_log WHERE purpose = 'health'`).get()).toEqual({ n: 0 });
+    });
   });
 });

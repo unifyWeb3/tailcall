@@ -8,7 +8,7 @@
 // along the chain, so its steps never bounce between models. Every result names the model that
 // produced it. When every model fails the result is an error starting "all models failed".
 import { ConfigError } from "@tailcall/core";
-import { CircuitBreaker, type Clock, type Env } from "@tailcall/data";
+import { CircuitBreaker, type BreakerSnapshot, type Clock, type Env } from "@tailcall/data";
 import { MODEL_OPTIONS, modelDescriptor } from "./models.js";
 
 export type JsonMode = "json_schema" | "json_object" | "guided_json" | "prompt_only";
@@ -27,6 +27,21 @@ export const LLM_TIMEOUT_MS = 45_000;
 /** Consecutive failures that open a model's breaker, and how long it stays open (D68). */
 export const LLM_BREAKER_THRESHOLD = 3;
 export const LLM_BREAKER_COOLDOWN_MS = 10 * 60_000;
+/** Health probe timeout per model at the start of a --once tick (D69). */
+export const LLM_HEALTH_TIMEOUT_MS = 8_000;
+
+/** One model's breaker as persisted between --once ticks (D69). Model ids and counts only. */
+export interface BreakerRecord extends BreakerSnapshot {
+  readonly model: string;
+}
+
+export interface HealthResult {
+  readonly model: string;
+  /** "ok", "failed" (breaker opened), or "skipped" (breaker open, cooldown not over). */
+  readonly status: "ok" | "failed" | "skipped";
+  readonly latencyMs: number;
+  readonly error: string | null;
+}
 
 const MODEL_ID = /^[\w.\-/:]+$/;
 
@@ -63,6 +78,8 @@ export interface LlmRequest {
   readonly maxTokens: number;
   readonly mode: JsonMode;
   readonly signal?: AbortSignal;
+  /** Overrides the configured timeout for this request (health probe, D69). */
+  readonly timeoutMs?: number;
 }
 
 export interface LlmExchange {
@@ -146,6 +163,42 @@ export class LlmClient {
     return b;
   }
 
+  /** Every chain model's breaker, for persisting between --once ticks. */
+  breakerRecords(): BreakerRecord[] {
+    return this.models.map((model) => ({ model, ...this.breaker(model).snapshot() }));
+  }
+
+  /** Restores persisted breakers; records for models not in the chain are ignored. */
+  restoreBreakers(records: readonly BreakerRecord[]): void {
+    for (const r of records) if (this.models.includes(r.model)) this.breaker(r.model).restore(r);
+  }
+
+  /**
+   * One tiny request per model with an 8 s timeout (D69). A model whose breaker is open and still
+   * cooling down is skipped without a request; a half-open one gets this as its probe. Any failure
+   * opens the breaker at once, so the tick's candidates skip that model without waiting.
+   */
+  async healthProbe(signal?: AbortSignal): Promise<HealthResult[]> {
+    const out: HealthResult[] = [];
+    for (const model of this.models) {
+      const b = this.breaker(model);
+      if (!b.tryAcquire()) {
+        out.push({ model, status: "skipped", latencyMs: 0, error: "circuit open" });
+        continue;
+      }
+      const r = await this.once(model, { purpose: "health", system: "Reply with the word OK.", user: "OK?", schemaName: "health", schema: {}, maxTokens: 16, mode: "prompt_only", timeoutMs: LLM_HEALTH_TIMEOUT_MS, ...(signal ? { signal } : {}) });
+      // An HTTP 200 means the model is serving, even if a short cap left no content.
+      if (r.httpStatus === 200) {
+        b.onSuccess();
+        out.push({ model, status: "ok", latencyMs: r.latencyMs, error: null });
+      } else {
+        if (r.error !== "aborted") b.trip();
+        out.push({ model, status: "failed", latencyMs: r.latencyMs, error: r.error });
+      }
+    }
+    return out;
+  }
+
   /** A forward-only view of the chain for one candidate's steps. */
   session(): LlmSession {
     return new LlmSession(this);
@@ -201,7 +254,7 @@ export class LlmClient {
     if (req.mode === "guided_json") body["nvext"] = { guided_json: req.schema };
 
     const started = this.clock.nowMs();
-    const timeout = AbortSignal.timeout(this.config.timeoutMs);
+    const timeout = AbortSignal.timeout(req.timeoutMs ?? this.config.timeoutMs);
     const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
     let httpStatus: number | null = null;
     let content: string | null = null;

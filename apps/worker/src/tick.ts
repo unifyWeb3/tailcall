@@ -2,8 +2,9 @@
 // agent on each candidate → record cards, shadow calls and abstentions. No chain writes exist in
 // this mode. A failing candidate is logged and skipped; the scheduler never blocks on it.
 import { RULES } from "@tailcall/core";
-import { PAYLOAD_MAX_AGE_MS, purgeDerived, refreshKeyStatus, type Clock, type Rng, type Runtime } from "@tailcall/data";
-import { runPipeline, type JsonMode, type LlmClient, type RuleName } from "@tailcall/agent";
+import { existsSync, readFileSync } from "node:fs";
+import { PAYLOAD_MAX_AGE_MS, purgeDerived, refreshKeyStatus, writeFileAtomic, type Clock, type Rng, type Runtime } from "@tailcall/data";
+import { runPipeline, type BreakerRecord, type HealthResult, type JsonMode, type LlmClient, type RuleName } from "@tailcall/agent";
 import type { Logger } from "pino";
 import { resolveDue, type ResolveStats } from "./resolver.js";
 import { orderSeedOf, scout, type ScoutConfig } from "./scout.js";
@@ -33,6 +34,37 @@ export interface TickDeps {
   readonly probe?: boolean;
   /** Builds the RNG for the candidate order from the tick's seed (default: seededRng). */
   readonly seeded: (seed: number) => Rng;
+  /**
+   * One tick per process (--once, the M4 Actions shape; D69). Unset for the daemon, whose breakers
+   * live in memory. Restores the LLM breakers from `breakerFile` (written to the tick-state branch
+   * in M4), probes every model for 8 s before scouting and abstains fast when none answers, starts
+   * no new candidate once `tickBudgetMs` has passed, and saves the breakers at the end.
+   */
+  readonly onceGuards?: { readonly breakerFile: string; readonly tickBudgetMs?: number };
+}
+
+/** Per-tick wall-clock budget of a --once tick: no new candidate starts after it (D69). */
+export const ONCE_TICK_BUDGET_MS = 4 * 60_000;
+
+interface BreakerFile {
+  readonly v: 1;
+  readonly saved_at_ms: number;
+  readonly breakers: readonly BreakerRecord[];
+}
+
+function loadBreakers(path: string): BreakerRecord[] {
+  if (!existsSync(path)) return [];
+  const j = JSON.parse(readFileSync(path, "utf8")) as Partial<BreakerFile>;
+  if (j.v !== 1 || !Array.isArray(j.breakers)) throw new Error("breaker file has an unknown shape");
+  return j.breakers.filter(
+    (b): b is BreakerRecord =>
+      typeof b?.model === "string" && Number.isInteger(b.failures) && ["closed", "open", "half_open"].includes(b.state) && (b.open_until_ms === null || Number.isFinite(b.open_until_ms)),
+  );
+}
+
+function saveBreakers(path: string, nowMs: number, breakers: readonly BreakerRecord[]): void {
+  const f: BreakerFile = { v: 1, saved_at_ms: nowMs, breakers };
+  writeFileAtomic(path, new TextEncoder().encode(`${JSON.stringify(f, null, 2)}\n`));
 }
 
 export interface TickSummary {
@@ -45,6 +77,9 @@ export interface TickSummary {
   readonly calls: number;
   readonly creditsThisTick: number;
   readonly errors: number;
+  /** --once only (D69): the start-of-tick health probe, and whether the budget stopped the tick. */
+  readonly health?: readonly HealthResult[];
+  readonly budgetStopped?: boolean;
 }
 
 export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSignal): Promise<TickSummary> {
@@ -81,12 +116,38 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
   let prefiltered = 0;
   let analysed = 0;
   let calls = 0;
+  let health: HealthResult[] | undefined;
+  let budgetStopped = false;
+  const guards = d.onceGuards;
+  const useLlm = d.llm !== null && !cfg.probe;
+  if (guards && useLlm && d.llm) {
+    try {
+      d.llm.restoreBreakers(loadBreakers(guards.breakerFile));
+    } catch (e) {
+      // Unreadable state: start with closed breakers (the health probe below re-learns them).
+      log.warn({ err: e instanceof Error ? e.message : "error" }, "breaker state unreadable; starting closed");
+    }
+    health = await d.llm.healthProbe(signal);
+    log.info({ health: health.map((x) => ({ model: x.model, status: x.status, latencyMs: x.latencyMs })) }, "llm health probe");
+  }
+  const allDown = health !== undefined && !health.some((x) => x.status === "ok");
+  if (allDown) {
+    // Abstain fast: no scouting, no candidate, no credits. Resolution above still ran.
+    sdb.abstain(now(), "llm", "no model passed the health probe");
+    log.warn("no LLM model is healthy; tick abstains");
+  }
   try {
+    if (allDown) throw new SkipScout();
     const s = await scout({ client: rt.client, store: rt.store, sdb, nowMs: now, rng: d.seeded(orderSeed) }, cfg.scout, cfg.maxCandidates, signal);
     listed = s.listed;
     prefiltered = s.prefiltered;
     for (const c of s.candidates) {
       if (signal?.aborted) break;
+      if (guards && now() - startedMs >= (guards.tickBudgetMs ?? ONCE_TICK_BUDGET_MS)) {
+        budgetStopped = true;
+        log.warn({ elapsedMs: now() - startedMs }, "tick budget spent; no new candidate starts");
+        break;
+      }
       try {
         const r = await runPipeline(c, {
           evidence: { client: rt.client, store: rt.store },
@@ -122,12 +183,33 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
       }
     }
   } catch (e) {
-    if (!signal?.aborted) {
+    if (!(e instanceof SkipScout) && !signal?.aborted) {
       errors++;
       log.warn({ err: e instanceof Error ? e.name : "error" }, "scout failed");
     }
   }
+  if (guards && useLlm && d.llm) {
+    try {
+      saveBreakers(guards.breakerFile, now(), d.llm.breakerRecords());
+    } catch (e) {
+      errors++;
+      log.warn({ err: e instanceof Error ? e.name : "error" }, "breaker state not saved");
+    }
+  }
   sdb.touchHeartbeat(now());
   sdb.logTick({ tick, startedMs, endedMs: now(), orderSeed, analysed, calls });
-  return { tick, purged: { files: files.filesDeleted, cards: derived.cards, llm: derived.llm }, resolve, listed, prefiltered, analysed, calls, creditsThisTick: rt.client.creditsThisCycle, errors };
+  return {
+    tick,
+    purged: { files: files.filesDeleted, cards: derived.cards, llm: derived.llm },
+    resolve,
+    listed,
+    prefiltered,
+    analysed,
+    calls,
+    creditsThisTick: rt.client.creditsThisCycle,
+    errors,
+    ...(health ? { health, budgetStopped } : guards ? { budgetStopped } : {}),
+  };
 }
+
+class SkipScout extends Error {}
