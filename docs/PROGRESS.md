@@ -336,3 +336,78 @@ demo agent 0.05, production agent 0.1, resolver 0.01 SOL.
 **Not done:**
 - **CI.** It does not build the program or run the Rust tests (no Solana toolchain in the
   Actions image). They run locally; the vitest tie-in runs in CI.
+
+## M4: live worker, outbox, reconciler, chaos (2026-12-06; Actions tick written, not run)
+
+Released by human ruling 2026-12-06 (step 4). Design in D78. Code commit `0f6ae52`.
+
+**Built.**
+- `packages/core/src/callState.ts`: the one transition function (DRAFT → … → RESOLVED |
+  UNRESOLVABLE | REJECTED) and `pathTo` for the reconciler. Property tests: 2,000 random event
+  sequences never leave the table; every state is reachable; reconciling uses only legal moves.
+- `apps/worker/src/live/`: the engine (seal, outbox sender, reconciler, reveal at horizon,
+  resolution, mark_unresolvable after 6 h), encrypted per-call state files, failpoints, the
+  `--live --once` / `--live --daemon` runner with its boot refusals.
+- `packages/chain/src/port.ts`: sign, send and track a transaction in separate steps.
+- `scripts/chaos.sh` (+ `apps/worker/src/cli/chaos-trial.ts`), `scripts/tick-state-commit.sh`,
+  `.github/workflows/tick.yml`.
+
+**Tests.** `pnpm run ci`: 208 tests in 21 files, exit 0. New: 4 state-machine tests
+(`packages/core/test/callState.test.ts`) and 20 live tests (`apps/worker/test/live.test.ts`):
+a full lifecycle; a crash at every failpoint during commit, reveal and resolve (10 cases), each
+recovering to one account and one event per action; unresolvable after 6 h; a commit past t0
+rejected, never sealed late; an expired blockhash signed again and landing once; chain ahead of
+local; a different commitment at our PDA is an invariant breach; the state files are encrypted;
+boot refusals (upgradeable program on devnet, a non-devnet cluster such as mainnet, no RPC URL,
+synthetic off local, calibration on, unknown failpoint, bad keys).
+
+**Chaos: 80 of 80, twice.** `scripts/chaos.sh 10` on a local `solana-test-validator` 4.1.2 whose
+program bytes equal `target/deploy/tailcall.so` (sha256 `ec5f9510…`, checked by the script):
+10 trials per failpoint per mode, 2 synthetic calls per trial, new keys per trial.
+
+| Mode | after_store | after_sign | after_send | after_confirm |
+|---|---|---|---|---|
+| `--once` | 10/10 | 10/10 | 10/10 | 10/10 |
+| `--daemon` | 10/10 | 10/10 | 10/10 | 10/10 |
+
+Every trial: the crash run died by SIGKILL at its failpoint (exit 137); recovery exited 0 (the
+daemon within 12 s of SIGTERM); 2 Call accounts, `calls_committed` 2, 2 successful commit
+transactions, every account matching its local record, 0 records or outbox rows left in a
+sending state. Run 1: 20:19–20:41 UTC (working tree before the commit). Run 2, on the committed
+code `0f6ae52`: 20:41–21:01 UTC. Trials took 8–29 s each.
+
+**First resolved 1 h calls: local rehearsal, real pipeline.** Devnet sealing waits for the
+upgrade authority revocation (D77), so the full loop ran on the local validator as Actions would
+run it: `--live --once` processes, state in a tick-state directory, new local-only keys, real
+Coingecko data and the LLM agent (agent PDA `8jLSnCgNb51AL4vGctFdNnjnvgwGjDkCdf8sHcvkMY71`).
+- 20:21 UTC tick 1: 3 candidates analysed, 5 calls sealed and committed (26 credits).
+- 21:29 UTC tick 2 (scouting off): 5 reveals at the horizon.
+- 21:40 UTC tick 3: 5 resolutions from Coingecko, sent with `resolve_call`.
+- Chain state afterwards: 5 calls `Resolved`; `committed_ts ≤ t0` for all; each commitment
+  recomputed from the public record (call bytes, salt, agent key) matches the chain; the agent
+  reads committed 5, revealed 5, resolved 5, unresolvable 0, wins 3, `brier_sum_e8` 137,410,000.
+  That equals the hand sum of (p − o)² over the five calls (1.3741). These are rehearsal calls:
+  no claim uses them.
+- Resolve transactions (local validator, finalized):
+  `3mi5nZ6Fu8tsDnSdBB2JwueCEyvAqVJpB4cuQEfso9z8Rr14T2YMpvRLE5chkT5QvTM5xZ2D9ZLrQviFCtjAo6PM`,
+  `4E6NFY9PR4YgaqiG6iZpUtFX8UuksLwuUE7xPVpbyWSJQXKTzXBouAiXUaoiraFF6AvKCCGvmGLX45iuAqLEhSEc`,
+  `4B9gPavJ3r6baTcpvNRa991Dq8yu9Y9i6TrBanCSqnvtsU6bNr9kyVUWbbYwMJHsHL8NppaWNTxhcP1CMioEZE7F`,
+  `3Kmx6VTiUo8SrqecJKaes2BLRMUWHKKAVQ4GpjRJWUR9Uvt6iEUQnfD9wrWvLWfnKkELdb1CzdQyhHwwJ2s5eFJp`,
+  `2aQxMtLbcxZkLn7VScGNwaPRBsrHUtHAoNiddMSUg9A4Cww4BmfgcDJbHREWd6y1ejQoQXePedvy9RBxTWQrMs1u`.
+- The commit and reveal signatures are in the worker logs and the public call records. The test
+  validator had already pruned those older slots when this was checked (first available block
+  11450), so only their effects (account state, counters) were confirmed afterwards.
+- Seen in ticks 2 and 3: minimax-m3.1-flash failed the 8 s health probe (timeout) and nemotron
+  answered; the fallback chain worked as designed (D68).
+- The rehearsal's scratch store (Coingecko-derived cards and evidence) was deleted afterwards.
+
+**Not done, by instruction or by design:**
+- **Actions run list:** none. `tick.yml` is written and hardened (D65, D78 l) but not pushed and
+  not run (human ruling). Manual setup before the first run: docs/PUBLIC_READINESS.md section 7.
+- **Sealed calls on devnet:** none. The worker refuses to start on devnet while the program is
+  upgradeable (D77, D78 f).
+- **Chaos covers only the commit path in real processes.** Reveal, resolve and unresolvable
+  recovery are covered by the in-memory tests and the rehearsal; a 1 h horizon does not fit a
+  chaos trial.
+- **`/healthz`, `/readyz` and the ops summary** belong to the API (M5).
+- **`claim_ids`** is empty in every sealed call (D78 e).
