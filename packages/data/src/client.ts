@@ -5,7 +5,7 @@ import { canonicalize } from "@tailcall/core";
 import type { Logger } from "pino";
 import type { Clock, Rng } from "./clock.js";
 import { HEADROOM_FLOOR, type CreditLedger } from "./credits.js";
-import { BudgetExceededError, CircuitOpenError, CreditHeadroomError, HttpStatusError, SecretInRequestError, TransportError } from "./errors.js";
+import { BudgetExceededError, CircuitOpenError, CreditHeadroomError, HttpStatusError, EndpointNotAllowedError, SecretInRequestError, TransportError } from "./errors.js";
 import type { EvidenceStore, StoredEvidence } from "./evidenceStore.js";
 import { backoffMs, CircuitBreaker, parseRetryAfter, Singleflight, TokenBucket } from "./limiter.js";
 import type { DataProvider, RawResponse } from "./providers.js";
@@ -65,6 +65,7 @@ export class CoingeckoClient {
   }
 
   get(endpoint: string, params: Readonly<Record<string, string>>, opts: GetOptions = {}): Promise<EvidenceResponse> {
+    if (!endpointAllowed(endpoint)) return Promise.reject(new EndpointNotAllowedError(`${endpoint.slice(0, 80)} is not an allowed endpoint; request refused`));
     for (const [k, v] of Object.entries(params)) {
       for (const s of this.o.secrets) {
         if (s.length >= 8 && (v.includes(s) || k.includes(s))) {
@@ -135,4 +136,10 @@ export class CoingeckoClient {
       return { ...res, ...stored, endpoint, params, creditCost: provider.creditCost * (attempt + 1), attempts: attempt + 1 };
     }
   }
+}
+
+/** The only CoinGecko endpoints this project calls: Solana on-chain data and our own /key usage. */
+export const ALLOWED_ENDPOINT_PREFIX = "/onchain/networks/solana/";
+export function endpointAllowed(endpoint: string): boolean {
+  return endpoint === "/key" || (endpoint.startsWith(ALLOWED_ENDPOINT_PREFIX) && !endpoint.includes(".."));
 }

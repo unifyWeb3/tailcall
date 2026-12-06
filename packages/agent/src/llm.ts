@@ -9,7 +9,7 @@
 // produced it. When every model fails the result is an error starting "all models failed".
 import { ConfigError } from "@tailcall/core";
 import { CircuitBreaker, type BreakerSnapshot, type Clock, type Env } from "@tailcall/data";
-import { MODEL_OPTIONS, modelDescriptor } from "./models.js";
+import { MODEL_OPTIONS, MODEL_TIMEOUT_MS, modelDescriptor } from "./models.js";
 
 export type JsonMode = "json_schema" | "json_object" | "guided_json" | "prompt_only";
 
@@ -163,6 +163,11 @@ export class LlmClient {
     return b;
   }
 
+  /** Per-call timeout for a model: its registered value (MODEL_TIMEOUT_MS) or the configured default. */
+  timeoutFor(model: string): number {
+    return MODEL_TIMEOUT_MS[model] ?? this.config.timeoutMs;
+  }
+
   /** Every chain model's breaker, for persisting between --once ticks. */
   breakerRecords(): BreakerRecord[] {
     return this.models.map((model) => ({ model, ...this.breaker(model).snapshot() }));
@@ -254,7 +259,7 @@ export class LlmClient {
     if (req.mode === "guided_json") body["nvext"] = { guided_json: req.schema };
 
     const started = this.clock.nowMs();
-    const timeout = AbortSignal.timeout(req.timeoutMs ?? this.config.timeoutMs);
+    const timeout = AbortSignal.timeout(req.timeoutMs ?? this.timeoutFor(model));
     const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
     let httpStatus: number | null = null;
     let content: string | null = null;

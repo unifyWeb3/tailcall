@@ -5,12 +5,14 @@ import {
   CircuitOpenError,
   CreditHeadroomError,
   HttpStatusError,
+  EndpointNotAllowedError,
+  endpointAllowed,
   SecretInRequestError,
   TransportError,
 } from "../src/index.js";
 import { FAKE_KEY, harness, response, ScriptedProvider, seedKeyStatus, type Harness } from "./helpers.js";
 
-const POOL = "/onchain/networks/{network}/pools/{address}";
+const POOL = "/onchain/networks/solana/pools/{address}";
 const P = { network: "solana", address: "SyntheticPool1111111111111111111111111111111" };
 let h: Harness;
 afterEach(() => h.cleanup());
@@ -119,6 +121,24 @@ describe("credit guards", () => {
     await expect(h.client.get(POOL, P)).rejects.toBeInstanceOf(CreditHeadroomError);
     await h.client.get("/key", {}, { headroomExempt: true }); // /key itself is allowed
     expect(prov.requests).toHaveLength(1);
+  });
+});
+
+describe("endpoint allowlist (README, Data and terms)", () => {
+  it("sends only Solana on-chain endpoints and /key; anything else is refused before sending or spending", async () => {
+    let prov!: ScriptedProvider;
+    h = harness((c) => (prov = new ScriptedProvider(c, [() => response(200, {}), () => response(200, {})])));
+    seedKeyStatus(h);
+    for (const bad of ["/simple/price", "/coins/markets", "/onchain/networks/eth/pools/{address}", "/onchain/networks/{network}/pools/{address}", "/onchain/networks/solana/../../coins/list", "/key/extra"]) {
+      const err = await h.client.get(bad, P).catch((e: unknown) => e);
+      expect(err, bad).toBeInstanceOf(EndpointNotAllowedError);
+    }
+    expect(prov.requests).toHaveLength(0);
+    expect(h.client.creditsThisCycle).toBe(0);
+    await h.client.get(POOL, P);
+    await h.client.get("/key", {}, { headroomExempt: true });
+    expect(prov.requests).toHaveLength(2);
+    expect(endpointAllowed("/onchain/networks/solana/pools/{address}/liquidity_events")).toBe(true);
   });
 });
 

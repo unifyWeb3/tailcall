@@ -2,7 +2,7 @@
 // and its configuration.
 import { describe, expect, it } from "vitest";
 import { FakeClock } from "@tailcall/data";
-import { LLM_BREAKER_COOLDOWN_MS, LLM_BREAKER_THRESHOLD, LLM_TIMEOUT_MS, LlmClient, parseLlmConfig, shouldFallBack, type LlmFetch, type LlmRequest } from "../src/index.js";
+import { LLM_BREAKER_COOLDOWN_MS, LLM_BREAKER_THRESHOLD, LLM_HEALTH_TIMEOUT_MS, LLM_TIMEOUT_MS, LlmClient, parseLlmConfig, shouldFallBack, type LlmFetch, type LlmRequest } from "../src/index.js";
 
 const req: LlmRequest = { purpose: "analyst", system: "s", user: "u", schemaName: "x", schema: { type: "object" }, maxTokens: 10, mode: "json_schema" };
 const ok = (model: string): Response => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ by: model }) }, finish_reason: "stop" }] }), { status: 200 });
@@ -94,5 +94,13 @@ describe("D68 fallback chain", () => {
     expect(() => parseLlmConfig({ ...base, LLM_MODELS: "a/1,a/1" })).toThrow(/twice/);
     expect(() => parseLlmConfig({ ...base, LLM_MODELS: "a/1,minimax m3" })).toThrow(/malformed/);
     expect(() => parseLlmConfig({ ...base, LLM_MODELS: "a/1,," })).toThrow(/malformed/);
+  });
+
+  it("per-model timeout: minimax 60 s, nemotron and any other model the 45 s default; the health probe keeps 8 s", async () => {
+    const { llm } = chain(["minimaxai/minimax-m3.1-flash", "nvidia/nemotron-3.5-lightning-30b-a3b"], (m) => ok(m));
+    expect(llm.timeoutFor("minimaxai/minimax-m3.1-flash")).toBe(60_000);
+    expect(llm.timeoutFor("nvidia/nemotron-3.5-lightning-30b-a3b")).toBe(1000); // this test's configured default
+    expect(new LlmClient(parseLlmConfig({ LLM_BASE_URL: "https://llm.invalid/v1", LLM_API_KEY: "fake-llm-key-000000", LLM_MODELS: "nvidia/nemotron-3.5-lightning-30b-a3b" }).config, "fake-llm-key-000000", async () => ok("x"), new FakeClock(0)).timeoutFor("nvidia/nemotron-3.5-lightning-30b-a3b")).toBe(45_000);
+    expect(LLM_HEALTH_TIMEOUT_MS).toBe(8_000);
   });
 });

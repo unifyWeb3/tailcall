@@ -5,8 +5,9 @@
 //      the target, the volume each gate relaxation would add (from the aggregate scout funnel and
 //      the abstention counts);
 //   3. calibration: raw p against outcomes in buckets of 1,000 bps, per model;
-//   4. the threshold check of the rule-threshold proposal (docs/PROPOSAL_RULE_THRESHOLDS.md).
-import { isRuleId, RULE_SPECS } from "@tailcall/core";
+//   4. base rates under the candidate-threshold grid and the fixed selection rule
+//      (docs/PROPOSAL_RULE_THRESHOLDS.md): a proposal input, never applied by this code.
+import { isRuleId, LP_CAP_GRID_USD, NO_CRASH_FLOOR_GRID_PCT, RULE_SPECS } from "@tailcall/core";
 import type { Db } from "@tailcall/data";
 import { buildReport, clockStart, type ShadowReport } from "./report.js";
 
@@ -108,7 +109,40 @@ export interface SourceSection {
   readonly funnel_ticks: number;
   readonly funnel_per_active_hour: Readonly<Record<string, number>>;
   readonly calibration: readonly { model: string; rule: string; buckets: readonly CalibrationBucket[] }[];
-  readonly threshold_check: readonly { rule: string; n: number; wilson95: { lo: number; hi: number } | null; triggered: boolean; note: string }[];
+  readonly threshold_grid: readonly ThresholdGrid[];
+}
+
+export interface GridValueRate {
+  readonly value: number;
+  readonly yes: number;
+  readonly base_rate_yes: number | null;
+  readonly wilson95: { lo: number; hi: number } | null;
+}
+
+export interface ThresholdGrid {
+  readonly rule: string;
+  readonly unit: "USD removal cap" | "% retention floor";
+  readonly current: number;
+  /** Resolved calls of the rule carrying grid outcomes. */
+  readonly n: number;
+  readonly values: readonly GridValueRate[];
+  readonly selection: { readonly value: number; readonly step: 1 | 2; readonly changes_rule: boolean; readonly note: string } | null;
+}
+
+/**
+ * The fixed selection rule (docs/PROPOSAL_RULE_THRESHOLDS.md): step 1, the value closest to the
+ * current threshold with a base rate in [20%, 80%] and n ≥ 30; else step 2, the base rate closest
+ * to 50% (ties to the value closer to the current threshold). Outcome base rates only.
+ */
+export function selectThreshold(values: readonly GridValueRate[], current: number, n: number): ThresholdGrid["selection"] {
+  const rated = values.filter((v): v is GridValueRate & { base_rate_yes: number } => v.base_rate_yes !== null);
+  if (rated.length === 0) return null;
+  const byDistance = (a: { value: number }, b: { value: number }): number => Math.abs(a.value - current) - Math.abs(b.value - current);
+  const step1 = n >= 30 ? rated.filter((v) => v.base_rate_yes >= 0.2 && v.base_rate_yes <= 0.8).sort(byDistance) : [];
+  const pick = step1[0];
+  if (pick) return { value: pick.value, step: 1, changes_rule: pick.value !== current, note: `n = ${n}; base rate ${pick.base_rate_yes}` };
+  const step2 = [...rated].sort((a, b) => Math.abs(a.base_rate_yes - 0.5) - Math.abs(b.base_rate_yes - 0.5) || byDistance(a, b))[0] as GridValueRate & { base_rate_yes: number };
+  return { value: step2.value, step: 2, changes_rule: step2.value !== current, note: `n = ${n}${n < 30 ? " (< 30: indicative only)" : ""}; no value in 20–80% with n ≥ 30; base rate ${step2.base_rate_yes} is closest to 50%` };
 }
 
 export interface DataReport {
@@ -254,16 +288,19 @@ export function buildSourceSection(db: Db, source: Source, nowMs: number, cutoff
       return { model: g.model, rule: g.rule, buckets };
     });
 
-  // 4. Threshold check (proposal, not applied).
-  const threshold_check = base_rates.map((r) => {
-    const triggered = r.resolved >= 30 && r.wilson95 !== null && (r.wilson95.hi < 0.1 || r.wilson95.lo > 0.9);
-    const note =
-      r.resolved < 30
-        ? `not checkable: n = ${r.resolved} < 30`
-        : triggered
-          ? "interval lies outside 10–90%: the proposal's new rule_id applies (needs a decision and an addendum before the first seal)"
-          : "interval overlaps 10–90%: no change";
-    return { rule: r.rule, n: r.resolved, wilson95: r.wilson95, triggered, note };
+  // 4. Candidate-threshold grid (proposal input, not applied).
+  const gridRows = db.prepare(`SELECT rule_id, grid_outcomes FROM shadow_calls WHERE source = ? AND status = 'RESOLVED' AND grid_outcomes IS NOT NULL AND decided_at * 1000 >= ?`).all(source, since) as { rule_id: number; grid_outcomes: string }[];
+  const threshold_grid: ThresholdGrid[] = [
+    { ruleId: 1, rule: "LP_HOLD_1H", unit: "USD removal cap" as const, grid: LP_CAP_GRID_USD as readonly number[], current: 5000 },
+    { ruleId: 2, rule: "NO_CRASH_1H", unit: "% retention floor" as const, grid: NO_CRASH_FLOOR_GRID_PCT as readonly number[], current: 50 },
+  ].map((g) => {
+    const rows = gridRows.filter((x) => x.rule_id === g.ruleId).map((x) => JSON.parse(x.grid_outcomes) as Record<string, 0 | 1>);
+    const n = rows.length;
+    const values = g.grid.map((v) => {
+      const yes = rows.filter((o) => o[String(v)] === 1).length;
+      return { value: v, yes, base_rate_yes: n ? r4(yes / n) : null, wilson95: wilson(yes, n) };
+    });
+    return { rule: g.rule, unit: g.unit, current: g.current, n, values, selection: selectThreshold(values, g.current, n) };
   });
 
   return {
@@ -276,7 +313,7 @@ export function buildSourceSection(db: Db, source: Source, nowMs: number, cutoff
     funnel_ticks: funnelTicks.t,
     funnel_per_active_hour,
     calibration,
-    threshold_check,
+    threshold_grid,
   };
 }
 
@@ -331,8 +368,12 @@ export function dataReportMarkdown(r: DataReport): string {
       for (const b of c.buckets) L.push(`| ${b.bucket} | ${b.n} | ${b.yes} | ${b.mean_raw_p_bps} | ${pct(b.observed_yes)} | ${ci(b.wilson95)} |`);
       L.push("");
     }
-    L.push("", "### Threshold check (proposal, not applied)", "", "| Rule | n | Wilson 95% | Status |", "|---|---|---|---|");
-    for (const t of s.threshold_check) L.push(`| ${t.rule} | ${t.n} | ${ci(t.wilson95)} | ${t.note} |`);
+    L.push("", `### 4. Candidate-threshold grid (${s.source === "probe" ? "selection basis" : "for information; the selection uses the probe"})`, "");
+    for (const g of s.threshold_grid) {
+      L.push(`${g.rule}, ${g.unit} (current ${g.current}), n = ${g.n}:`, "", "| Value | YES | Base rate | Wilson 95% |", "|---|---|---|---|");
+      for (const v of g.values) L.push(`| ${v.value}${v.value === g.current ? " (current)" : ""} | ${v.yes} | ${pct(v.base_rate_yes)} | ${ci(v.wilson95)} |`);
+      L.push("", g.selection ? `Selection: ${g.selection.value} (step ${g.selection.step}; ${g.selection.changes_rule ? "would need a new rule_id by addendum" : "no change"}). ${g.selection.note}.` : "Selection: none (no resolved call with grid outcomes yet).", "");
+    }
   }
   return `${L.join("\n")}\n`;
 }

@@ -12,6 +12,16 @@ export const MODEL_OPTIONS: Readonly<Record<string, Readonly<Record<string, unkn
   "nvidia/nemotron-3.5-lightning-30b-a3b": { chat_template_kwargs: { enable_thinking: false } },
 };
 
+/**
+ * Per-call timeout per model where it differs from the default (LLM_TIMEOUT_MS, 45 s). Registered
+ * in docs/CLAIM_LEDGER_ADDENDUM_2026-12-06-model-chain-timeout.md. Not part of the descriptor:
+ * it changes when we stop waiting, not what we send.
+ */
+export const MODEL_TIMEOUT_MS: Readonly<Record<string, number>> = {
+  // Analyst p95 42.1 s on 2026-12-06 (D73): 45 s would cut its slowest answers.
+  "minimaxai/minimax-m3.1-flash": 60_000,
+};
+
 const canonical = (v: unknown): string => {
   if (Array.isArray(v)) return `[${v.map(canonical).join(",")}]`;
   if (v !== null && typeof v === "object") {

@@ -2,7 +2,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { EvidenceIntegrityError, EvidenceStore, FakeClock, openDb, writeFileAtomic, type Db } from "../src/index.js";
+import pino from "pino";
+import { EvidenceIntegrityError, EvidenceStore, FakeClock, openDb, openRuntime, purgeStores, storeDirs, writeFileAtomic, type DataConfig, type Db } from "../src/index.js";
 import { enc, SUBKEYS, T0, tempDir } from "./helpers.js";
 
 const H = 60 * 60 * 1000;
@@ -108,5 +109,44 @@ describe("purge job", () => {
     put(store, clock, enc({ n: 5 }));
     expect(store.purgeAll()).toEqual({ filesDeleted: 2, rowsMarked: 2 });
     expect(readdirSync(evDir)).toHaveLength(0);
+  });
+});
+
+describe("purge over every store (README: the probe store is under the same purge)", () => {
+  it("pnpm purge's purgeStores clears payloads older than 24 h in data/ and data/probe/; --all clears everything", () => {
+    const t = tempDir();
+    try {
+      const clock = new FakeClock(T0);
+      const cfg: DataConfig = { provider: "replay", coingeckoApiKey: undefined, rpmBudget: 100, ledgerKey: new Uint8Array(32), subKeys: SUBKEYS, publishEvidenceHashes: false, dataDir: t.dir, secrets: [] };
+      const log = pino({ level: "silent" });
+      const seed = (dir: string): void => {
+        const rt = openRuntime({ ...cfg, dataDir: dir }, log, { clock });
+        try {
+          put(rt.store, clock, enc({ store: dir, n: "old" }));
+        } finally {
+          rt.close();
+        }
+      };
+      // Only data/ exists at first: the probe store is skipped, not created.
+      seed(t.dir);
+      expect(storeDirs(t.dir).map((s) => s.name)).toEqual(["data"]);
+      seed(join(t.dir, "probe"));
+      expect(storeDirs(t.dir).map((s) => s.name)).toEqual(["data", "data/probe"]);
+      clock.advance(25 * H);
+      for (const dir of [t.dir, join(t.dir, "probe")]) {
+        const rt = openRuntime({ ...cfg, dataDir: dir }, log, { clock });
+        put(rt.store, clock, enc({ store: dir, n: "fresh" }));
+        rt.close();
+      }
+      const r = purgeStores(cfg, log, false, clock);
+      expect(r.map((x) => [x.store, x.files_deleted, x.rows_marked_purged])).toEqual([["data", 1, 1], ["data/probe", 1, 1]]);
+      expect(readdirSync(join(t.dir, "evidence"))).toHaveLength(1);
+      expect(readdirSync(join(t.dir, "probe", "evidence"))).toHaveLength(1);
+      const all = purgeStores(cfg, log, true, clock);
+      expect(all.map((x) => [x.store, x.mode, x.files_deleted])).toEqual([["data", "all", 1], ["data/probe", "all", 1]]);
+      expect(readdirSync(join(t.dir, "probe", "evidence"))).toHaveLength(0);
+    } finally {
+      t.cleanup();
+    }
   });
 });

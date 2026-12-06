@@ -66,7 +66,7 @@ git. Synthetic fixtures (made-up numbers, `Synth…`/`Synthetic…` addresses) a
 - [ ] docs/ATTRIBUTION_AUDIT.md re-run for every surface that exists at flip time.
 - [ ] Every claim in the README points to code or a test that does it (D72). At the flip, list
       each README claim with its file in docs/README_CLAIMS_AUDIT.md and resolve every open row
-      (add the test, or reword the claim as a plan). Draft list 2026-12-06: 3 open rows.
+      (add the test, or reword the claim as a plan). Draft list 2026-12-06: 0 open rows; `pnpm recheck` is planned and stays out of the README until built.
 
 ## 4. Licence
 

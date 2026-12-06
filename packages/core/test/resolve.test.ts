@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
-import { lpPagingDone, referenceEligibleAt, resolveLpHold, resolveNoCrash, type Candle, type LpEvent } from "../src/index.js";
+import { LP_CAP_GRID_USD, lpHoldGrid, lpPagingDone, NO_CRASH_FLOOR_GRID_PCT, noCrashGrid, referenceEligibleAt, resolveLpHold, resolveNoCrash, type Candle, type LpEvent } from "../src/index.js";
 
 const T0 = 1_796_000_400; // minute-aligned
 const H = T0 + 3600;
@@ -76,5 +76,36 @@ describe("LP_HOLD_1H", () => {
         if (r0.kind === "resolved" && r0.outcome === 0) expect(r1).toMatchObject({ outcome: 0 });
       }),
     );
+  });
+});
+
+describe("candidate-threshold grid (docs/PROPOSAL_RULE_THRESHOLDS.md)", () => {
+  const t0 = 1_800_000_000;
+  const horizon = t0 + 3600;
+  const ref: Candle = [t0 - 60, 1, 1, 1, 1, 1];
+  // Lowest low in the window: 0.65 of P0 = 1.
+  const win = (low: number): Candle[] => [ref, [t0, 1, 1, 0.9, 1, 1], [t0 + 600, 1, 1, low, 1, 1], [horizon - 60, 1, 1, 0.95, 1, 1]];
+
+  it("NO_CRASH: one bit per retention floor, from the same rule with only the floor changed", () => {
+    expect(noCrashGrid(win(0.65), t0, horizon)).toEqual({ 50: 1, 60: 1, 70: 0, 80: 0, 90: 0 });
+    // Exactly at a floor counts as YES (min low ≥ floor × P0).
+    expect(noCrashGrid(win(0.7), t0, horizon)).toEqual({ 50: 1, 60: 1, 70: 1, 80: 0, 90: 0 });
+    // The registered outcome agrees with the grid's 50% entry.
+    expect(resolveNoCrash(win(0.65), t0, horizon)).toMatchObject({ kind: "resolved", outcome: 1 });
+  });
+
+  it("NO_CRASH: no grid when the registered outcome is unresolvable", () => {
+    expect(noCrashGrid([[t0, 1, 1, 0.9, 1, 1]], t0, horizon)).toBeNull();
+  });
+
+  it("LP_HOLD: one bit per removal cap; a NO at 5000 is NO everywhere; no grid when unresolvable", () => {
+    const ev = (usd: string): LpEvent[] => [{ ts: t0 + 60, kind: "remove", volumeUsd: usd }, { ts: t0 - 60, kind: "add", volumeUsd: "9000" }];
+    expect(lpHoldGrid(ev("1200"), t0, horizon, false)).toEqual({ 500: 0, 1000: 0, 2500: 1, 5000: 1 });
+    expect(lpHoldGrid(ev("500"), t0, horizon, false)).toEqual({ 500: 0, 1000: 1, 2500: 1, 5000: 1 });
+    expect(lpHoldGrid(ev("6000"), t0, horizon, false)).toEqual({ 500: 0, 1000: 0, 2500: 0, 5000: 0 });
+    // History not read back to t0 with removals under 5000: registered outcome unresolvable, no grid.
+    expect(lpHoldGrid([{ ts: t0 + 60, kind: "remove", volumeUsd: "100" }], t0, horizon, false)).toBeNull();
+    expect(LP_CAP_GRID_USD).toEqual([500, 1000, 2500, 5000]);
+    expect(NO_CRASH_FLOOR_GRID_PCT).toEqual([50, 60, 70, 80, 90]);
   });
 });

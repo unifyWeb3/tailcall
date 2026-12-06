@@ -46,6 +46,11 @@ export class ReplayMissError extends DataError {
   override name = "ReplayMissError";
 }
 
+/** An endpoint outside the allowlist: Solana on-chain endpoints and /key only (README, Data and terms). */
+export class EndpointNotAllowedError extends DataError {
+  override name = "EndpointNotAllowedError";
+}
+
 export class SecretInRequestError extends DataError {
   override name = "SecretInRequestError";
 }

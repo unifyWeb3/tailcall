@@ -7,7 +7,7 @@ import { LLM_BREAKER_COOLDOWN_MS, LLM_BREAKER_THRESHOLD, LLM_HEALTH_TIMEOUT_MS, 
 import { harness, seedKeyStatus, type Harness } from "../../../packages/data/test/helpers.js";
 import { fakeLlm } from "../../../packages/agent/test/fakeLlm.js";
 import { buildReport, buildSpreadLedger } from "../src/report.js";
-import { ASSUMED_FIRST_SEAL_MS, buildDataReport, buildSourceSection, dataReportMarkdown, wilson } from "../src/dataReport.js";
+import { ASSUMED_FIRST_SEAL_MS, buildDataReport, buildSourceSection, dataReportMarkdown, selectThreshold, wilson } from "../src/dataReport.js";
 import { DEFAULT_SCOUT, orderSeedOf, seededShuffle } from "../src/scout.js";
 import { ShadowDb } from "../src/shadowDb.js";
 import { ONCE_TICK_BUDGET_MS, shadowTick, type TickConfig } from "../src/tick.js";
@@ -447,7 +447,13 @@ describe("shadow runner (synthetic)", () => {
       expect(s0.source).toBe("shadow");
       expect(s0.base_rates.find((b) => b.rule === "LP_HOLD_1H")).toMatchObject({ resolved: 1, yes: 1, base_rate_yes: 1, void_rate: 0, wilson95: { lo: 0.2065, hi: 1 } });
       expect(s0.calibration.find((c) => c.rule === "LP_HOLD_1H")?.buckets).toEqual([{ bucket: "8000-8999", n: 1, yes: 1, mean_raw_p_bps: 8000, observed_yes: 1, wilson95: { lo: 0.2065, hi: 1 } }]);
-      expect(s0.threshold_check.every((x) => !x.triggered && x.note.startsWith("not checkable"))).toBe(true);
+      // Grid outcomes: LP removed USD 100 (< every cap: YES at all); NO_CRASH low at 24% of P0 (NO at every floor).
+      expect(h!.db.prepare(`SELECT rule_id, grid_outcomes FROM shadow_calls WHERE status = 'RESOLVED' ORDER BY rule_id`).all()).toEqual([
+        { rule_id: 1, grid_outcomes: JSON.stringify({ 500: 1, 1000: 1, 2500: 1, 5000: 1 }) },
+        { rule_id: 2, grid_outcomes: JSON.stringify({ 50: 0, 60: 0, 70: 0, 80: 0, 90: 0 }) },
+      ]);
+      const lpGrid = s0.threshold_grid.find((g) => g.rule === "LP_HOLD_1H")!;
+      expect(lpGrid).toMatchObject({ n: 1, current: 5000, selection: { value: 5000, step: 2, changes_rule: false } });
       // Hours of synthetic data only: too little active time for any projection.
       expect(s0.projection.every((p) => p.sealed_resolved_by_cutoff === null && p.below_target === null)).toBe(true);
       // Aggregates only: no pool address, token address or market value leaves the database.
@@ -475,6 +481,20 @@ describe("shadow runner (synthetic)", () => {
       const sealHours = (now + 100 * 3_600_000 - 75 * 60_000 - Math.max(now, ASSUMED_FIRST_SEAL_MS)) / 3_600_000;
       expect(lp.sealed_resolved_by_cutoff).toBe(Math.floor(6 * 0.5 * Math.max(0, sealHours)));
       expect(sec.projection.find((p) => p.rule === "NO_CRASH_1H")).toMatchObject({ sealed_resolved_by_cutoff: 0, below_target: true });
+    });
+
+    it("threshold selection: step 1 nearest the current value in 20–80% with n ≥ 30, else closest to 50%", () => {
+      const v = (value: number, rate: number | null) => ({ value, yes: 0, base_rate_yes: rate, wilson95: null });
+      // LP: current 5000 at 97% YES; 2500 at 75% and 1000 at 55% qualify; 2500 is nearer the current value.
+      expect(selectThreshold([v(500, 0.3), v(1000, 0.55), v(2500, 0.75), v(5000, 0.97)], 5000, 40)).toMatchObject({ value: 2500, step: 1, changes_rule: true });
+      // The current value qualifies itself: no change.
+      expect(selectThreshold([v(50, 0.6), v(60, 0.5)], 50, 30)).toMatchObject({ value: 50, step: 1, changes_rule: false });
+      // n < 30: step 1 never applies; step 2 takes the rate closest to 50%.
+      expect(selectThreshold([v(500, 0.3), v(1000, 0.55), v(2500, 0.75), v(5000, 0.97)], 5000, 29)).toMatchObject({ value: 1000, step: 2 });
+      // Step 2 tie (0.4 and 0.6): the value closer to the current threshold wins.
+      expect(selectThreshold([v(50, 0.95), v(60, 0.6), v(70, 0.4)], 50, 50)).toMatchObject({ value: 60, step: 1 });
+      expect(selectThreshold([v(50, 0.95), v(60, 0.9), v(70, 0.1)], 50, 50)).toMatchObject({ value: 60, step: 2 });
+      expect(selectThreshold([v(50, null)], 50, 0)).toBeNull();
     });
 
     it("Wilson 95% intervals match reference values", () => {

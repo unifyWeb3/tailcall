@@ -42,8 +42,8 @@ export function referenceEligibleAt(candles: readonly Candle[], decisionTs: numb
  * `before_timestamp = horizon_ts`; `truncated` is true when the response was cut at its row limit
  * before reaching back past the reference window.
  */
-export function resolveNoCrash(candles: readonly Candle[], t0: number, horizonTs: number, truncated = false): Resolution {
-  const thresholdBps = BigInt(RULE_SPECS[RULES.NO_CRASH_1H].thresholdParam);
+export function resolveNoCrash(candles: readonly Candle[], t0: number, horizonTs: number, truncated = false, floorBps?: number): Resolution {
+  const thresholdBps = BigInt(floorBps ?? RULE_SPECS[RULES.NO_CRASH_1H].thresholdParam);
   const ref = latestCompleteBy(candles, t0);
   if (ref === undefined || ref[0] + MINUTE < t0 - REFERENCE_MAX_GAP_SECS) {
     return noData(truncated ? "history truncated before the reference window" : "no reference candle within 10 minutes before t0");
@@ -86,8 +86,8 @@ export function lpPagingDone(eventsSoFar: readonly LpEvent[], t0: number, cursor
  * LP_HOLD_1H (rule 1): gross USD removed in (t0, horizon_ts] must stay under the fixed cap.
  * `events` are every event read; `cursorEnded` says the history ended within the pages read.
  */
-export function resolveLpHold(events: readonly LpEvent[], t0: number, horizonTs: number, cursorEnded: boolean): Resolution {
-  const capCents = BigInt(RULE_SPECS[RULES.LP_HOLD_1H].thresholdParam);
+export function resolveLpHold(events: readonly LpEvent[], t0: number, horizonTs: number, cursorEnded: boolean, capCentsOverride?: number): Resolution {
+  const capCents = BigInt(capCentsOverride ?? RULE_SPECS[RULES.LP_HOLD_1H].thresholdParam);
   const reachedT0 = cursorEnded || events.some((e) => e.ts <= t0);
   const removes = events.filter((e) => e.kind === "remove" && e.ts > t0 && e.ts <= horizonTs);
   if (removes.some((e) => e.volumeUsd === null)) return noData("a remove event in the window has no volume_in_usd");
@@ -98,4 +98,41 @@ export function resolveLpHold(events: readonly LpEvent[], t0: number, horizonTs:
   if (!under) return no(why);
   if (!reachedT0) return noData(`page cap of ${LP_PAGE_CAP} reached before t0 with removals under the cap`);
   return yes(why);
+}
+
+/**
+ * Candidate-threshold grid (docs/PROPOSAL_RULE_THRESHOLDS.md, fixed 2026-12-06). Recorded per
+ * resolved call as outcome bits only; it never changes a registered rule.
+ */
+export const LP_CAP_GRID_USD = [500, 1000, 2500, 5000] as const;
+export const NO_CRASH_FLOOR_GRID_PCT = [50, 60, 70, 80, 90] as const;
+
+/** Grid value (as a string key) → outcome bit. */
+export type GridOutcomes = Readonly<Record<string, 0 | 1>>;
+
+/**
+ * NO_CRASH_1H outcomes under every retention floor of the grid, or null when the registered
+ * outcome is not resolved (the grid is recorded for resolved calls only).
+ */
+export function noCrashGrid(candles: readonly Candle[], t0: number, horizonTs: number, truncated = false): GridOutcomes | null {
+  if (resolveNoCrash(candles, t0, horizonTs, truncated).kind !== "resolved") return null;
+  const out: Record<string, 0 | 1> = {};
+  for (const pct of NO_CRASH_FLOOR_GRID_PCT) {
+    const r = resolveNoCrash(candles, t0, horizonTs, truncated, pct * 100);
+    if (r.kind !== "resolved") return null;
+    out[String(pct)] = r.outcome;
+  }
+  return out;
+}
+
+/** LP_HOLD_1H outcomes under every removal cap of the grid, or null when not resolved. */
+export function lpHoldGrid(events: readonly LpEvent[], t0: number, horizonTs: number, cursorEnded: boolean): GridOutcomes | null {
+  if (resolveLpHold(events, t0, horizonTs, cursorEnded).kind !== "resolved") return null;
+  const out: Record<string, 0 | 1> = {};
+  for (const usd of LP_CAP_GRID_USD) {
+    const r = resolveLpHold(events, t0, horizonTs, cursorEnded, usd * 100);
+    if (r.kind !== "resolved") return null;
+    out[String(usd)] = r.outcome;
+  }
+  return out;
 }

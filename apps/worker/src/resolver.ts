@@ -1,7 +1,7 @@
 // Shadow resolver: after horizon_ts + delay, read the rule's data and apply the ledger rule
 // (packages/core resolve.ts). Never resolves on a failed or invalid response: those retry on
 // later ticks, and become Unresolvable (API / INVALID) only after horizon_ts + 6 h.
-import { lpPagingDone, resolveLpHold, resolveNoCrash, RULES, type Candle, type LpEvent, type Resolution } from "@tailcall/core";
+import { lpHoldGrid, lpPagingDone, noCrashGrid, resolveLpHold, resolveNoCrash, RULES, type Candle, type GridOutcomes, type LpEvent, type Resolution } from "@tailcall/core";
 import { checkLiquidityEvents, checkOhlcv, type CoingeckoClient, type EvidenceStore } from "@tailcall/data";
 import type { ShadowCallRow, ShadowDb } from "./shadowDb.js";
 
@@ -12,7 +12,8 @@ export const RESOLVE_DELAY_SECS = 600;
 export const RESOLVE_GRACE_SECS = 6 * 3600;
 export const OHLCV_LIMIT = 1000;
 
-type Attempt = Resolution | { readonly kind: "retry"; readonly failure: "API" | "INVALID"; readonly why: string };
+// A resolved attempt also carries the candidate-threshold grid (docs/PROPOSAL_RULE_THRESHOLDS.md).
+type Attempt = (Resolution & { readonly grid?: GridOutcomes | null }) | { readonly kind: "retry"; readonly failure: "API" | "INVALID"; readonly why: string };
 
 interface Deps {
   readonly client: CoingeckoClient;
@@ -30,7 +31,8 @@ async function noCrash(d: Deps, c: ShadowCallRow, signal?: AbortSignal): Promise
   d.store.markValidity(res.fetchId, checked.ok);
   if (!checked.ok) return { kind: "retry", failure: "INVALID", why: checked.issues[0] ?? "invalid" };
   const list = checked.value.data.attributes.ohlcv_list as Candle[];
-  return resolveNoCrash(list, c.t0, c.horizon_ts, list.length >= OHLCV_LIMIT);
+  const truncated = list.length >= OHLCV_LIMIT;
+  return { ...resolveNoCrash(list, c.t0, c.horizon_ts, truncated), grid: noCrashGrid(list, c.t0, c.horizon_ts, truncated) };
 }
 
 async function lpHold(d: Deps, c: ShadowCallRow, signal?: AbortSignal): Promise<Attempt> {
@@ -60,7 +62,7 @@ async function lpHold(d: Deps, c: ShadowCallRow, signal?: AbortSignal): Promise<
   // source = 'dev' are resolved but do not feed the aggregates (D62). Probe calls do (D67); the
   // probe runs in its own database, so its counts never mix with the full shadow's.
   if (c.source !== "dev") d.sdb.recordLpEvents(c.dex, c.pool, keys, d.nowMs(), true);
-  return resolveLpHold(events, c.t0, c.horizon_ts, ended);
+  return { ...resolveLpHold(events, c.t0, c.horizon_ts, ended), grid: lpHoldGrid(events, c.t0, c.horizon_ts, ended) };
 }
 
 export interface ResolveStats {
@@ -90,7 +92,7 @@ export async function resolveDue(d: Deps, limit: number, signal?: AbortSignal): 
         stats.retried++;
       }
     } else if (a.kind === "resolved") {
-      d.sdb.finish(c.id, nowSec, { kind: "resolved", outcome: a.outcome });
+      d.sdb.finish(c.id, nowSec, { kind: "resolved", outcome: a.outcome, grid: a.grid ?? null });
       stats.resolved++;
     } else {
       d.sdb.finish(c.id, nowSec, { kind: "unresolvable", code: a.code });

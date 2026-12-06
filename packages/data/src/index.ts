@@ -11,3 +11,4 @@ export * from "./providers.js";
 export * from "./client.js";
 export * from "./schemas.js";
 export * from "./runtime.js";
+export * from "./purgeStores.js";

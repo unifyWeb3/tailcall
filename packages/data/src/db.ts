@@ -160,6 +160,9 @@ const MIGRATIONS: readonly string[] = [
      n INTEGER NOT NULL,
      PRIMARY KEY (tick, key)
    );`,
+  // Candidate-threshold grid (docs/PROPOSAL_RULE_THRESHOLDS.md): per resolved call, JSON of grid
+  // value → outcome bit. Our own outcome bits only; no Coingecko value.
+  `ALTER TABLE shadow_calls ADD COLUMN grid_outcomes TEXT;`,
 ];
 
 /**

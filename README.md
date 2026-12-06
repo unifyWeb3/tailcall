@@ -16,7 +16,8 @@ of 2026-12-05). One Coingecko key, used only by this project's worker.
 ### What we fetch
 
 Only Solana on-chain endpoints under `/onchain/networks/solana/` (pool lists, pool detail,
-token info, top holders, trades, OHLCV, liquidity events) and `/key` for our own credit usage.
+token info, top holders, trades, OHLCV, liquidity events) and `/key` for our own credit usage. The
+client refuses any other endpoint before sending.
 
 ### What we store, where, and for how long
 
@@ -50,7 +51,6 @@ is committed to git.
 | `ledger/` (git) | our key fingerprint; our own shadow analyst outputs (`shadow-spread.json`: rule, times, the model, the raw p, the base rate B1 and the p after calibration, the runs' p, spread, outcome; no pool or token); later our sealed calls, resolution parameters (endpoint template, pool address, window) and outcomes | no payloads, no values, no hashes of them; outcomes are resolved from Coingecko data |
 | Solana devnet | a commitment over our own call bytes; evidence-hash fields written as zeros (`PUBLISH_EVIDENCE_HASHES=false`) | none |
 | Paid API (M6) | our own call and outcome only: ids, rule, pool address, times, our p and gate bits after payment, commitment, status, outcome, attribution field and header | never a Coingecko field; never proxies a request to Coingecko (`packages/core/src/paidApi.ts`, tested) |
-| `pnpm recheck` | lets anyone re-derive an outcome with their own Coingecko key; stores nothing | uses the user's own key |
 
 ### Grey areas for the team to rule on
 

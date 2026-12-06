@@ -164,10 +164,10 @@ export class ShadowDb {
   }
 
   /** The one state transition of a shadow call: OPEN → RESOLVED | UNRESOLVABLE. Illegal moves throw. */
-  finish(id: number, nowSec: number, r: { kind: "resolved"; outcome: 0 | 1 } | { kind: "unresolvable"; code: string }): void {
+  finish(id: number, nowSec: number, r: { kind: "resolved"; outcome: 0 | 1; grid?: Readonly<Record<string, 0 | 1>> | null } | { kind: "unresolvable"; code: string }): void {
     const res =
       r.kind === "resolved"
-        ? this.db.prepare(`UPDATE shadow_calls SET status = 'RESOLVED', outcome = ?, resolved_at = ? WHERE id = ? AND status = 'OPEN'`).run(r.outcome, nowSec, id)
+        ? this.db.prepare(`UPDATE shadow_calls SET status = 'RESOLVED', outcome = ?, resolved_at = ?, grid_outcomes = ? WHERE id = ? AND status = 'OPEN'`).run(r.outcome, nowSec, r.grid ? JSON.stringify(r.grid) : null, id)
         : this.db.prepare(`UPDATE shadow_calls SET status = 'UNRESOLVABLE', code = ?, resolved_at = ? WHERE id = ? AND status = 'OPEN'`).run(r.code, nowSec, id);
     if (res.changes !== 1) throw new Error(`illegal shadow transition for call ${id}: not OPEN`);
   }
