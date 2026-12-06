@@ -1,0 +1,32 @@
+# README claims audit (repository flip and build prompt section 16)
+
+Rule (human instruction 2026-12-06; D72): every claim in the README points to the code or the
+test that makes it true. A claim with neither is removed or rewritten as a plan ("comes in M5").
+Run this audit at the flip (docs/PUBLIC_READINESS.md section 3) and again in the final audit
+(build prompt section 16, step 6), and record the date and commit. List every README claim with
+its file.
+
+Draft 2026-12-06 (commit after `9fae43e`). "Code" means the claim holds by construction there;
+"test" names the test that checks it. An open status blocks the flip.
+
+| README claim | Code | Test | Status |
+|---|---|---|---|
+| "Powered by CoinGecko" with link at the top | packages/core/src/attribution.ts | packages/core/test/terms.test.ts (spelling) | ok |
+| One CoinGecko key, used only by this worker | packages/data/src/config.ts (single `COINGECKO_API_KEY`) | packages/data/test/config.test.ts; scripts/secret-scan.mjs | ok |
+| Fetch only Solana on-chain endpoints and `/key` | packages/agent/src/endpoints.ts (allowlist), apps/worker/src/scout.ts | none asserts the whole allowlist | open: add a test, or accept code only |
+| Raw responses gzip + AES-256-GCM, HMAC file names | packages/data/src/evidenceStore.ts, packages/core/src/keys.ts | packages/data/test/evidence.test.ts "encrypts at rest, names files by HMAC" | ok |
+| Raw responses purged after 24 h; every tick purges | packages/data/src/evidenceStore.ts, apps/worker/src/tick.ts | evidence.test.ts "keeps payloads younger than 24 h…"; shadow.test.ts "…purges at 24 h" | ok |
+| Cards and LLM content nulled after 24 h; watchlist and LP keys deleted | packages/data/src/db.ts `purgeDerived` | apps/worker/test/shadow.test.ts "…purges at 24 h" | ok (confirm it covers each table) |
+| Probe store `data/probe/` under the same purge | packages/data/src/cli/purge.ts, apps/worker/src/main.ts | none | open: code only |
+| Nothing in `data/` is committed | .gitignore | PUBLIC_READINESS section 2 history check | ok |
+| Token names stripped of control characters, never sent to a model | packages/agent/src/untrusted.ts, packages/agent/src/prompts.ts | packages/agent/test/pipeline.test.ts "hostile token text never reaches any model prompt (D55)" | ok |
+| UI and evidence drawer: values next to the attribution; expiry message after 24 h | not built (M5/M6) | none | plan: worded as later; recheck at M6 |
+| `ledger/shadow-spread.json` fields; no pool or token | apps/worker/src/report.ts `buildSpreadLedger` | apps/worker/test/shadow.test.ts (D70 raw p and B1 test) | ok |
+| Devnet: commitment over our own bytes; evidence-hash fields zero | packages/core/src/evidence.ts, packages/core/src/config.ts | packages/core/test/core.test.ts "writes zeros unless publishing is enabled" | ok (program itself is M3) |
+| Paid API returns our own fields only; never proxies | packages/core/src/paidApi.ts | packages/core/test/terms.test.ts | ok (API is M6) |
+| `pnpm recheck` | not built | none | plan: reword as "comes later" before the flip if still missing |
+| Lineage: gates, skeptic, verifier | packages/agent/src/gates.ts, pipeline.ts, verifier.ts | pipeline.test.ts, verifier.test.ts | ok |
+| Lineage: sender-bound commitments | docs/HASHING.md, packages/core/src/commitment.ts | packages/core/test/vectors.test.ts | ok (program is M3) |
+| Lineage: claim ledger, addenda, decision log | docs/CLAIM_LEDGER.md, addenda, docs/DECISIONS.md | n/a (documents) | ok |
+| Lineage: Hindsight credibility weight defined in the claim ledger | docs/CLAIM_LEDGER.md section 4 | n/a until M5 computes it | ok; "the scoring script shows it beside each result" is added only once M5 does (D72) |
+| Licence: MIT, our code only | LICENSE | n/a | ok |

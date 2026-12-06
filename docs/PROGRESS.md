@@ -243,3 +243,13 @@ interval.
   machine awake and both daemons running until then.
 - The sealed-volume projection assumes the first seal at 2026-12-10T00:00Z and the Actions cadence
   (3 candidates per 13-min tick); it is withheld below 6 active hours.
+
+### Requirements added for later milestones (2026-12-06)
+
+- **M5 (D72):** `results.json` per rule: `bss`, `w = n / (n + 20)`, `bss_shrunk = w × bss`; the UI
+  shows `bss_shrunk` beside the plain BSS. Display only: claim status and the bootstrap interval
+  use the unshrunk BSS. One unit test with a hand-computed example. When it lands, add "the scoring
+  script shows it beside each result" to the README Hindsight line.
+- **Flip and section 16 (D72):** README claims audit, docs/README_CLAIMS_AUDIT.md (draft: 3 open
+  rows: endpoint allowlist without a test, probe-store purge without a test, `pnpm recheck` not
+  built).
