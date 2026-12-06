@@ -4,7 +4,8 @@ Powered by CoinGecko (https://www.coingecko.com/en/api/). On-chain data provided
 GeckoTerminal (https://www.geckoterminal.com). Tailcall is an independent project, not affiliated
 with or endorsed by CoinGecko.
 
-Work in progress. This README so far holds only the data and terms section; the rest comes at M7.
+Work in progress. This README so far holds the data and terms section, the lineage and the licence;
+the rest comes at M7.
 
 ## Data and terms
 
@@ -63,3 +64,25 @@ Nothing in `data/` is committed to git.
    docs as counts.
 
 Until the team rules, the stricter reading applies.
+
+## Lineage
+
+Draft, 2026-12-05. Tailcall was started on 2026-12-04 in a new repository. No file or code was
+copied from earlier projects: they gave us patterns, which we rewrote from scratch for Solana and
+the CoinGecko API. Each pattern we took, and where it lives here:
+
+| Source | Pattern | In Tailcall |
+|---|---|---|
+| [commit-reveal-coordination](https://github.com/neromtoobad/commit-reveal-coordination) (Solidity, Pharos testnet) | Commit a hash of a hidden value, reveal it later, and let a contract check that the two match. The committer's address is part of the hash, so a copied commitment cannot be claimed by someone else | Sender-bound commitments over our own call bytes (docs/HASHING.md). The Solana program comes in M3 |
+| [scrutineer](https://github.com/winsznx/scrutineer) (Python LLM benchmark) | A claim ledger committed before any data, with falsifiers and dated status lines. Honest "failed" results. A decision log. A one-command check that recomputes the results | docs/CLAIM_LEDGER.md and its dated addenda, "not evaluable" results kept rather than dropped, docs/DECISIONS.md. A `verify` command comes later |
+| [lend402](https://github.com/winsznx/lend402) (Stacks, x402) | A compliance matrix for an x402 seller, a replay guard for settled payments, a spend cap on the paying agent, and a check of the payment's network and asset | Planned for the paid API (M6). Not built yet |
+| Precall (our Solana entry in another hackathon; separate repository, program and keys; no shared code) and Hindsight (TODO before the flip: one line on what Hindsight is, and links if public) | Publishing only through gates, a skeptic step, and Brier-scored credibility. "Agents that learn from misses" was not adopted | The gates (packages/agent/src/gates.ts), a skeptic step that can veto each rule, a deterministic verifier of every claim and number, and Brier scoring (packages/core/src/brier.ts) |
+
+Precall and Tailcall both commit AI calls on Solana, a week apart. They are separate entries with
+separate code, programs and keys.
+
+## Licence
+
+Our code is under the MIT licence (LICENSE). The licence does not cover CoinGecko data or the
+CoinGecko and GeckoTerminal names and logos, which belong to their owners and are used under the
+CoinGecko API terms (docs/TERMS.md).

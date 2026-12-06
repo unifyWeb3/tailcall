@@ -1,6 +1,7 @@
 name: ci
-# The repo is private until submission, so Actions minutes are budgeted (docs/DECISIONS.md D3):
-# CI runs on pull requests and on demand, not on every push. The worker tick has its own workflow (M4).
+# Runs on pull requests and on demand, not on every push. Never pull_request_target: a pull
+# request's code runs only with a read-only token (D65). The worker tick has its own workflow (M4).
+# Every action is pinned to a full-length commit SHA; the tag it was resolved from is in the comment.
 on:
   pull_request:
   workflow_dispatch:
@@ -13,29 +14,34 @@ jobs:
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      # A pull request from a fork receives no repository secrets (GitHub withholds them).
+      FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
         with:
           fetch-depth: 0 # full history: the secret scan also checks every past commit
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4 (v4.3.0)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (v4.4.0)
         with:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      # The exact-value scan needs the real secret values; GitHub masks them in logs and the
-      # scanner never prints them. Without these repository secrets the scan fails closed.
-      - name: ci (secrets, no-any, typecheck, tests)
+      # Same-repository pull requests and manual runs: the exact-value scan needs the real secret
+      # values; GitHub masks them in logs and the scanner never prints them. Without them the scan
+      # fails closed.
+      - name: ci (exact-value and pattern secret scan, no-any, typecheck, tests)
+        if: env.FORK_PR != 'true'
         env:
           COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
           LEDGER_KEY: ${{ secrets.LEDGER_KEY }}
           AGENT_SECRET_KEY: ${{ secrets.AGENT_SECRET_KEY }}
-        run: pnpm run ci
-      - name: secret scan of full git history
+        run: pnpm run ci && node scripts/secret-scan.mjs --history
+      # Fork pull requests: no secret exists in the job, so only the key-shape patterns run.
+      - name: ci for a fork pull request (pattern-only secret scan, no-any, typecheck, tests)
+        if: env.FORK_PR == 'true'
         env:
-          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
-          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
-          LEDGER_KEY: ${{ secrets.LEDGER_KEY }}
-          AGENT_SECRET_KEY: ${{ secrets.AGENT_SECRET_KEY }}
-        run: node scripts/secret-scan.mjs --history
+          SECRET_SCAN_ALLOW_NO_VALUES: "1"
+        run: pnpm run ci && node scripts/secret-scan.mjs --history
