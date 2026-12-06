@@ -233,3 +233,13 @@ M4, already implemented in `--once` (`onceGuards` in apps/worker/src/tick.ts):
 Still for M4: the workflow sets `TICK_STATE_DIR` to its tick-state checkout and commits
 `llm-breakers.json` there. Open point: the 10-minute cooldown is shorter than the 13-minute tick
 interval.
+
+### Data collection for the 2026-12-08 report (D70, D71)
+
+- Both daemons restarted at 2026-12-06T04:02Z on the D70/D71 code (migration 7: raw p and B1 per
+  call, scout funnel counts). The clocks were not reset. Funnel counts start at this restart.
+- `pnpm data:report` writes aggregates only to `data/reports/` (not committed). A local one-shot
+  run is armed for 2026-12-08T12:00Z (`data/reports/scheduled-2026-12-08T1200Z.log`); it needs the
+  machine awake and both daemons running until then.
+- The sealed-volume projection assumes the first seal at 2026-12-10T00:00Z and the Actions cadence
+  (3 candidates per 13-min tick); it is withheld below 6 active hours.
