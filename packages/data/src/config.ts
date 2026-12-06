@@ -81,7 +81,7 @@ export function loadDataConfig(rootDir: string, env: Env, readFile: (p: string) 
     throw new ConfigError("ledger/key-fingerprint.json is missing or unreadable; refusing to run");
   }
   assertKeyFingerprint(ledgerKey, fp.fingerprint);
-  const secrets = [apiKey, env["LLM_API_KEY"], env["LEDGER_KEY"], env["AGENT_SECRET_KEY"]].filter((s): s is string => typeof s === "string" && s.length >= 8);
+  const secrets = [apiKey, env["LLM_API_KEY"], env["LEDGER_KEY"], env["AGENT_SECRET_KEY"], env["RESOLVER_SECRET_KEY"]].filter((s): s is string => typeof s === "string" && s.length >= 8);
   return {
     provider,
     coingeckoApiKey: provider === "key" ? apiKey : undefined,

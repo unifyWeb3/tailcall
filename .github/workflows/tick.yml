@@ -1,0 +1,75 @@
+name: tick
+# One live worker tick (D2, D64, D65, D78): reconcile with the chain, reveal and resolve due calls,
+# scout and seal new ones, then commit the state to the tick-state branch, never main.
+#
+# Not enabled yet: written in M4, not pushed and not run. Before the first run (docs/PUBLIC_READINESS.md
+# section 7): the `tick` environment holds the secrets and allows only main; the tick-state branch
+# exists (orphan, README.md only) and is protected from force pushes and deletion; the program's
+# upgrade authority is revoked (D77), or the worker refuses to start on devnet.
+#
+# Hardening (D65): schedule and manual dispatch only; no pull_request triggers; empty default
+# permissions and contents: write on this one job (it pushes the state branch); one tick at a time,
+# never cancelled mid-tick; every action pinned to a full-length commit SHA (the tag it was
+# resolved from is in the comment); secrets only in the environment of the step that needs them,
+# never echoed (the worker's logger redacts them, and no step prints its environment).
+on:
+  schedule:
+    - cron: "*/13 * * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: tick
+  cancel-in-progress: false
+jobs:
+  tick:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: tick
+    permissions:
+      contents: write # push to the tick-state branch only (scripts/tick-state-commit.sh refuses main)
+    steps:
+      - name: checkout code (main)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
+        with:
+          persist-credentials: false
+      - name: checkout state (tick-state)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
+        with:
+          ref: tick-state
+          path: state
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4 (v4.3.0)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (v4.4.0)
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # --once: the 4-minute candidate budget and the persisted LLM breakers (D69) apply; the
+      # breaker file and the encrypted call records live in state/. A non-zero exit (an invariant
+      # breach) fails the job, after the state step below has saved what was written.
+      - name: worker --live --once
+        env:
+          COINGECKO_API_KEY: ${{ secrets.COINGECKO_API_KEY }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LEDGER_KEY: ${{ secrets.LEDGER_KEY }}
+          AGENT_SECRET_KEY: ${{ secrets.AGENT_SECRET_KEY }}
+          RESOLVER_SECRET_KEY: ${{ secrets.RESOLVER_SECRET_KEY }}
+          LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
+          LLM_MODELS: ${{ vars.LLM_MODELS }}
+          CG_PROVIDER: key
+          SOLANA_RPC_URL: https://api.devnet.solana.com
+          TICK_STATE_DIR: ${{ github.workspace }}/state
+          LOG_LEVEL: info
+        run: node --import tsx apps/worker/src/main.ts --live --once
+      - name: commit state to tick-state
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # The token goes to git as an HTTP header through the environment of this one command; it is
+        # never written to the checkout's config or printed.
+        run: |
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://github.com/.extraheader"
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          export GIT_CONFIG_VALUE_0
+          scripts/tick-state-commit.sh state tick-state

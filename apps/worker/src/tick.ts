@@ -4,7 +4,7 @@
 import { RULES } from "@tailcall/core";
 import { existsSync, readFileSync } from "node:fs";
 import { PAYLOAD_MAX_AGE_MS, purgeDerived, refreshKeyStatus, writeFileAtomic, type Clock, type Rng, type Runtime } from "@tailcall/data";
-import { runPipeline, type BreakerRecord, type HealthResult, type JsonMode, type LlmClient, type RuleName } from "@tailcall/agent";
+import { runPipeline, type BreakerRecord, type CallDecision, type HealthResult, type JsonMode, type LlmClient, type RuleName } from "@tailcall/agent";
 import type { Logger } from "pino";
 import { resolveDue, type ResolveStats } from "./resolver.js";
 import { orderSeedOf, scout, type ScoutConfig } from "./scout.js";
@@ -43,6 +43,15 @@ export interface TickDeps {
    * no new candidate once `tickBudgetMs` has passed, and saves the breakers at the end.
    */
   readonly onceGuards?: { readonly breakerFile: string; readonly tickBudgetMs?: number };
+  /**
+   * Live mode (M4, D78): every call the pipeline makes is handed to the live engine, which seals
+   * and commits it at once; open sealed calls also block a second call on the same pool and rule.
+   * An InvariantError from it ends the tick (the --once exit is non-zero).
+   */
+  readonly live?: {
+    hasOpen(pool: string, ruleId: number): boolean;
+    admit(pool: string, dex: string | null, call: CallDecision, signal?: AbortSignal): Promise<void>;
+  };
 }
 
 /** Per-tick wall-clock budget of a --once tick: no new candidate starts after it (D69). */
@@ -89,7 +98,7 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
   const now = (): number => clock.nowMs();
   const startedMs = now();
   sdb.setMetaOnce("started_at_ms", String(startedMs));
-  const tick = sdb.heartbeat(startedMs, `${d.probe ? "probe" : "shadow"}-${d.mode}`);
+  const tick = sdb.heartbeat(startedMs, `${d.live ? "live" : d.probe ? "probe" : "shadow"}-${d.mode}`);
   const orderSeed = orderSeedOf(startedMs);
 
   const files = rt.store.purge();
@@ -158,11 +167,11 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
           llmMode: cfg.llmMode,
           clock,
           rules: cfg.rules,
-          mode: cfg.probe ? "probe" : "shadow",
+          mode: d.live ? "live" : cfg.probe ? "probe" : "shadow",
           ...(cfg.probe ? { forecaster: "constant" as const } : {}),
           dataLabel: "LIVE COINGECKO DATA",
           headroom: () => rt.credits.headroom(),
-          hasOpenCall: (pool, rule) => sdb.hasOpenCall(pool, RULES[rule]),
+          hasOpenCall: (pool, rule) => sdb.hasOpenCall(pool, RULES[rule]) || (d.live?.hasOpen(pool, RULES[rule]) ?? false),
           lpDexListed: () => null,
           ...(cfg.analystRuns !== undefined ? { analystRuns: cfg.analystRuns } : {}),
           ...(cfg.calibrationKE4 !== undefined ? { calibrationKE4: cfg.calibrationKE4 } : {}),
@@ -176,12 +185,14 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
         // Per-rule filter counts (aggregates only): grounding-failure and skeptic-veto rates (D75).
         for (const t of r.ruleTally ?? []) sdb.countRule(tick, now(), t.rule, t.outcome, t.skepticReviewed);
         for (const call of r.calls) {
-          if (sdb.insertCall({ pool: c.pool, dex: c.dex, ruleId: call.ruleId, decidedAt: Math.floor(call.decidedAtMs / 1000), t0: call.t0, horizonTs: call.horizonTs, pBps: call.pBps, pRuns: call.pRuns, spreadBps: call.spreadBps, gateBits: call.gates.passed, cardId, source: cfg.probe ? "probe" : "shadow", model: call.model, modelIdHash: call.modelIdHash, rawPBps: call.rawPBps, b1Bps: call.b1Bps })) calls++;
+          if (d.live) await d.live.admit(c.pool, c.dex, call, signal);
+          if (sdb.insertCall({ pool: c.pool, dex: c.dex, ruleId: call.ruleId, decidedAt: Math.floor(call.decidedAtMs / 1000), t0: call.t0, horizonTs: call.horizonTs, pBps: call.pBps, pRuns: call.pRuns, spreadBps: call.spreadBps, gateBits: call.gates.passed, cardId, source: d.live ? "live" : cfg.probe ? "probe" : "shadow", model: call.model, modelIdHash: call.modelIdHash, rawPBps: call.rawPBps, b1Bps: call.b1Bps })) calls++;
         }
         // Failed analyst runs: counted here and kept in llm_log (purged at 24 h); never on the card.
         log.info({ status: r.card.status, calls: r.calls.length, llmCalls: r.llmCalls, failedRuns: r.failedRuns.length }, "candidate analysed");
       } catch (e) {
         if (signal?.aborted) break;
+        if (e instanceof Error && e.name === "InvariantError") throw e;
         errors++;
         const name = e instanceof Error ? e.name : "error";
         sdb.abstain(now(), "error", name);
@@ -190,6 +201,7 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
       }
     }
   } catch (e) {
+    if (e instanceof Error && e.name === "InvariantError") throw e;
     if (!(e instanceof SkipScout) && !signal?.aborted) {
       errors++;
       log.warn({ err: e instanceof Error ? e.name : "error" }, "scout failed");

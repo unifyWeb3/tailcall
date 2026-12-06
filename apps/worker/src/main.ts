@@ -1,9 +1,11 @@
 // Worker entry point.
 //   worker --shadow --once     one tick, then exit (non-zero on an invariant breach)
 //   worker --shadow --daemon   tick every WORKER_TICK_SECONDS; heartbeat every 10 s
+//   worker --live --once       one live tick: reconcile, reveal/resolve, seal new calls (M4, D78)
+//   worker --live --daemon     the same in a loop (reconcile every 30 s)
 //   worker report              print the aggregates-only shadow report
-// Only shadow mode exists until M4 adds the outbox and chain writes; without --shadow the worker
-// refuses to start. SIGTERM/SIGINT abort in-flight I/O and exit within 10 s.
+// Without --shadow or --live the worker refuses to start. SIGTERM/SIGINT abort in-flight I/O and
+// exit within 10 s.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,6 +15,7 @@ import { calibrationKFrom, ensembleRunsFrom, LlmClient, parseLlmConfig, RULE_NAM
 import { buildDataReport, dataReportMarkdown } from "./dataReport.js";
 import { buildReport, buildSpreadLedger } from "./report.js";
 import { DEFAULT_SCOUT } from "./scout.js";
+import { runLive } from "./live/run.js";
 import { ShadowDb } from "./shadowDb.js";
 import { shadowTick, type TickConfig } from "./tick.js";
 
@@ -29,6 +32,14 @@ function intEnv(name: string, def: number, min: number, max: number): number {
 }
 
 async function main(): Promise<number> {
+  if (args.has("--live")) {
+    const once = args.has("--once");
+    if (once === args.has("--daemon")) {
+      console.error("give exactly one of --once or --daemon");
+      return 2;
+    }
+    return runLive({ root, env, once, intEnv });
+  }
   // Probe mode (D67) keeps its own database, evidence cache, heartbeat and clock in data/probe/,
   // so it never mixes with the full-pipeline shadow.
   const probe = args.has("--probe");
@@ -73,7 +84,7 @@ async function main(): Promise<number> {
       return 0;
     }
     if (!args.has("--shadow")) {
-      console.error("only shadow mode exists before M4: run with --shadow (no chain writes)");
+      console.error("run with --shadow (no chain writes) or --live");
       return 2;
     }
     const once = args.has("--once");
@@ -176,7 +187,8 @@ main().then(
   (code) => process.exit(code),
   (e: unknown) => {
     // Error text only, never an object dump: config errors carry no secret values.
+    // An InvariantError (live mode) exits 1 like any other failure; ConfigError exits 2.
     console.error(e instanceof Error ? `${e.name}: ${e.message}` : "worker failed");
-    process.exit(1);
+    process.exit(e instanceof ConfigError ? 2 : 1);
   },
 );

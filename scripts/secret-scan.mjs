@@ -17,7 +17,7 @@ import { join } from "node:path";
 
 const SECRET_NAME = /(KEY|SECRET|TOKEN|PASSWORD|PRIVATE)/;
 const MIN_LEN = 8;
-const ENV_SECRET_NAMES = ["COINGECKO_API_KEY", "LLM_API_KEY", "LEDGER_KEY", "AGENT_SECRET_KEY"];
+const ENV_SECRET_NAMES = ["COINGECKO_API_KEY", "LLM_API_KEY", "LEDGER_KEY", "AGENT_SECRET_KEY", "RESOLVER_SECRET_KEY"];
 const PATTERNS = [
   { name: "coingecko-key-shape", re: /CG-[A-Za-z0-9]{16,}/ },
   { name: "nvidia-key-shape", re: /nvapi-[A-Za-z0-9_-]{20,}/ },

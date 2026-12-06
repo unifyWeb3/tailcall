@@ -97,7 +97,14 @@ git. Synthetic fixtures (made-up numbers, `Synth…`/`Synthetic…` addresses) a
       `set -x`, no `echo $SECRET`, no secret in `run:` command lines or in `with:` of third-party
       actions; the D63 test (no CoinGecko value in tick output) passes.
 - [ ] Tick state commits go to a dedicated branch (for example `tick-state`), never to `main`.
-      `main` changes only through reviewed pull requests.
+      `main` changes only through reviewed pull requests. 2026-12-06 (M4, D78): `tick.yml` checks
+      out `tick-state` into `state/` and commits only through `scripts/tick-state-commit.sh`, which
+      refuses `main`/`master` and any file outside its allowlist (tested against a local bare
+      repository; nothing pushed). Still to do by hand before the first run: create the orphan
+      branch `tick-state` (README.md only); add the `tick` environment secrets `COINGECKO_API_KEY`,
+      `LLM_API_KEY`, `LEDGER_KEY`, `AGENT_SECRET_KEY`, `RESOLVER_SECRET_KEY` (keypair JSON arrays)
+      and variables `LLM_BASE_URL`, `LLM_MODELS`; revoke the upgrade authority (D77), or the
+      worker refuses to start on devnet.
 - [ ] Remove the stale comment in `ci.yml` ("The repo is private until submission…"). ✔ 2026-12-05.
 - [ ] Fork pull requests get no repository secrets: they run the pattern-only secret scan (ruling
       2026-12-05). ✔ 2026-12-05: a `FORK_PR` step sets `SECRET_SCAN_ALLOW_NO_VALUES=1` and passes no

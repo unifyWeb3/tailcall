@@ -15,6 +15,9 @@ export const OHLCV_LIMIT = 1000;
 // A resolved attempt also carries the candidate-threshold grid (docs/PROPOSAL_RULE_THRESHOLDS.md).
 type Attempt = (Resolution & { readonly grid?: GridOutcomes | null }) | { readonly kind: "retry"; readonly failure: "API" | "INVALID"; readonly why: string };
 
+/** What a resolution needs: a shadow row, or a live sealed call (D78). */
+export type ResolveTarget = Pick<ShadowCallRow, "pool" | "dex" | "rule_id" | "t0" | "horizon_ts" | "source">;
+
 interface Deps {
   readonly client: CoingeckoClient;
   readonly store: EvidenceStore;
@@ -22,7 +25,7 @@ interface Deps {
   readonly nowMs: () => number;
 }
 
-async function noCrash(d: Deps, c: ShadowCallRow, signal?: AbortSignal): Promise<Attempt> {
+async function noCrash(d: Deps, c: ResolveTarget, signal?: AbortSignal): Promise<Attempt> {
   const params = { address: c.pool, aggregate: "1", limit: String(OHLCV_LIMIT), currency: "usd", token: "base", before_timestamp: String(c.horizon_ts) };
   const res = await d.client.get(`${N}/pools/{address}/ohlcv/minute`, params, signal ? { signal } : {});
   if (res.status === 404) return { kind: "unresolvable", code: "GONE", why: "pool 404 at resolution" };
@@ -35,7 +38,7 @@ async function noCrash(d: Deps, c: ShadowCallRow, signal?: AbortSignal): Promise
   return { ...resolveNoCrash(list, c.t0, c.horizon_ts, truncated), grid: noCrashGrid(list, c.t0, c.horizon_ts, truncated) };
 }
 
-async function lpHold(d: Deps, c: ShadowCallRow, signal?: AbortSignal): Promise<Attempt> {
+async function lpHold(d: Deps, c: ResolveTarget, signal?: AbortSignal): Promise<Attempt> {
   const events: LpEvent[] = [];
   const keys: { key: string; kind: "add" | "remove" }[] = [];
   let cursor: string | null = null;
@@ -65,6 +68,16 @@ async function lpHold(d: Deps, c: ShadowCallRow, signal?: AbortSignal): Promise<
   return { ...resolveLpHold(events, c.t0, c.horizon_ts, ended), grid: lpHoldGrid(events, c.t0, c.horizon_ts, ended) };
 }
 
+/** One attempt at a call's rule; transport errors are a retry. Shared by the shadow and the live worker. */
+export async function attemptResolution(d: Deps, c: ResolveTarget, signal?: AbortSignal): Promise<Attempt> {
+  try {
+    return c.rule_id === RULES.NO_CRASH_1H ? await noCrash(d, c, signal) : await lpHold(d, c, signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    return { kind: "retry", failure: "API", why: e instanceof Error ? e.name : "error" };
+  }
+}
+
 export interface ResolveStats {
   resolved: number;
   unresolvable: number;
@@ -78,10 +91,9 @@ export async function resolveDue(d: Deps, limit: number, signal?: AbortSignal): 
     if (signal?.aborted) break;
     let a: Attempt;
     try {
-      a = c.rule_id === RULES.NO_CRASH_1H ? await noCrash(d, c, signal) : await lpHold(d, c, signal);
-    } catch (e) {
-      if (signal?.aborted) break;
-      a = { kind: "retry", failure: "API", why: e instanceof Error ? e.name : "error" };
+      a = await attemptResolution(d, c, signal);
+    } catch {
+      break; // aborted
     }
     if (a.kind === "retry") {
       if (nowSec > c.horizon_ts + RESOLVE_GRACE_SECS) {

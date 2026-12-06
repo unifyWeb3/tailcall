@@ -31,7 +31,7 @@ export interface ShadowCallRow {
 }
 
 /** shadow: full pipeline; probe: constant forecaster (D67); dev: excluded from every report (D62). */
-export type CallSource = "shadow" | "probe" | "dev";
+export type CallSource = "shadow" | "probe" | "dev" | "live";
 
 export class ShadowDb {
   /**

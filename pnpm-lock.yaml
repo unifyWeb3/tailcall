@@ -26,9 +26,15 @@ importers:
 
   apps/worker:
     dependencies:
+      '@solana/kit':
+        specifier: 8.6.0
+        version: 8.6.0(typescript@5.9.3)
       '@tailcall/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@tailcall/chain':
+        specifier: workspace:*
+        version: link:../../packages/chain
       '@tailcall/core':
         specifier: workspace:*
         version: link:../../packages/core

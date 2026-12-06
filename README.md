@@ -31,8 +31,8 @@ client refuses any other endpoint before sending.
 | Shadow calls: pool address, rule, times, our p, outcome | our output, plus an outcome resolved from Coingecko data | SQLite `shadow_calls` | kept |
 | Aggregates: base rates, void codes, per-DEX add/remove counts, scout funnel counts (pools checked and why they did not qualify; no pool id), credits used | counts derived from Coingecko data | SQLite | kept |
 
-The probe shadow (constant forecaster, D67) keeps the same items in `data/probe/`, under the same
-purge. Data reports (`pnpm data:report`, aggregates only) go to `data/reports/`. Nothing in `data/`
+The probe shadow (constant forecaster, D67) keeps the same items in `data/probe/`, and the live
+worker in `data/live/`, both under the same purge. Data reports (`pnpm data:report`, aggregates only) go to `data/reports/`. Nothing in `data/`
 is committed to git.
 
 ### What we show

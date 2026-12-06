@@ -11,7 +11,7 @@ import { PAYLOAD_MAX_AGE_MS } from "./evidenceStore.js";
 import { openRuntime } from "./runtime.js";
 
 export interface StorePurge {
-  readonly store: "data" | "data/probe";
+  readonly store: "data" | "data/probe" | "data/live";
   readonly mode: "all" | "older-than-24h";
   readonly files_deleted: number;
   readonly rows_marked_purged: number;
@@ -21,8 +21,9 @@ export interface StorePurge {
 
 /** The stores to purge: data/ always, data/probe/ when its database exists. */
 export function storeDirs(dataDir: string): { name: StorePurge["store"]; dir: string }[] {
-  const probe = join(dataDir, "probe");
-  return [{ name: "data", dir: dataDir }, ...(existsSync(join(probe, "tailcall.db")) ? [{ name: "data/probe" as const, dir: probe }] : [])];
+  // data/live is the live worker's scratch store (D78; LIVE_DATA_DIR defaults to it).
+  const extra = (["probe", "live"] as const).filter((n) => existsSync(join(dataDir, n, "tailcall.db"))).map((n) => ({ name: `data/${n}` as const, dir: join(dataDir, n) }));
+  return [{ name: "data", dir: dataDir }, ...extra];
 }
 
 export function purgeStores(cfg: DataConfig, log: Logger, all: boolean, clock: Clock): StorePurge[] {

@@ -4,7 +4,9 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@solana/kit": "8.6.0",
     "@tailcall/agent": "workspace:*",
+    "@tailcall/chain": "workspace:*",
     "@tailcall/core": "workspace:*",
     "@tailcall/data": "workspace:*",
     "pino": "^10.4.0",
