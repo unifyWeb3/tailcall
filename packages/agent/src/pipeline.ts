@@ -2,7 +2,7 @@
 // → featurizer → analyst → verifier (one regeneration) → skeptic → refresh every item and
 // re-verify on the fresh copies (D41) → gates → decisions and a card. Fails closed at each stage;
 // an LLM failure degrades to an evidence-only card or an abstention, never a guess.
-import { chooseT0, RULE_SPECS, RULES } from "@tailcall/core";
+import { chooseT0, claimIdsOf, RULE_SPECS, RULES } from "@tailcall/core";
 import type { Clock } from "@tailcall/data";
 import { CARD_ATTRIBUTION, CARD_VERSION, type Card, type CardClaim, type CardFeature, type CardRuleDecision } from "./card.js";
 import { BASE_NAMES, EXTRA_NAMES, PLANNER_MAX_EXTRAS, type EvidenceName, type ExtraName } from "./endpoints.js";
@@ -44,6 +44,8 @@ export interface CallDecision {
   readonly rawPBps: number;
   readonly b1Bps: number;
   readonly calibrationKE4: number;
+  /** Claim template ids sealed in the call bytes (D80; docs/CLAIM_REGISTRY.md). */
+  readonly claimIds: readonly number[];
 }
 
 export interface Abstention {
@@ -342,6 +344,8 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
   const f2 = refreshed ? featurize(set2, Math.floor(decidedAtMs / 1000), c.pool) : f1;
   const v2 = refreshed ? verifyAll(analyst.claims, analyst.summary, set2, f2) : verification;
   const t0 = Number(chooseT0(BigInt(Math.floor(decidedAtMs / 1000))));
+  // D80: the template ids of the claims verified on the evidence the call is decided on.
+  const claimIds = claimIdsOf(v2.checks.filter((x) => x.ok).map((x) => x.claim.feature));
 
   // 7. Gates per rule.
   const calls: CallDecision[] = [];
@@ -381,7 +385,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
       // B1 is logged even while calibration is off, so the effect of a K can be recomputed later.
       const b1 = deps.b1Bps?.(rule) ?? 5000;
       const sealedP = calibrate(call.p_bps, b1, kE4);
-      calls.push({ rule, ruleId, pBps: sealedP, decidedAtMs, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, gates, pRuns, spreadBps, model, modelIdHash, rawPBps: call.p_bps, b1Bps: b1, calibrationKE4: kE4 });
+      calls.push({ rule, ruleId, pBps: sealedP, decidedAtMs, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, gates, pRuns, spreadBps, model, modelIdHash, rawPBps: call.p_bps, b1Bps: b1, calibrationKE4: kE4, claimIds });
     } else {
       for (const f of failures) abstentions.push({ stage: `gate:${rule}`, reason: f });
     }

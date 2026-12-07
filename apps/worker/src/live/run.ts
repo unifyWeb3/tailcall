@@ -12,7 +12,7 @@ import { createKeyPairSignerFromBytes, type KeyPairSigner } from "@solana/kit";
 import { KitChain, PROGRAM_ID, programDataAddressOf, upgradeAuthorityOf, type ChainPort } from "@tailcall/chain";
 import { chooseT0, ConfigError, RULE_SPECS, RULES, sha256, utf8 } from "@tailcall/core";
 import { createLogger, loadDataConfig, openRuntime, realClock, seededRng, type Env } from "@tailcall/data";
-import { ensembleRunsFrom, LlmClient, parseLlmConfig, RULE_NAMES, type CallDecision, type JsonMode } from "@tailcall/agent";
+import { calibrationKFrom, ensembleRunsFrom, LlmClient, parseLlmConfig, RULE_NAMES, type CallDecision, type JsonMode } from "@tailcall/agent";
 import type { Logger } from "pino";
 import { attemptResolution } from "../resolver.js";
 import { DEFAULT_SCOUT } from "../scout.js";
@@ -23,6 +23,20 @@ import { failpointFrom } from "./failpoint.js";
 import { acquireLock, LiveStore } from "./store.js";
 
 export const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+/** The demonstration agent (smoke-agent.json, D76 f) and the production agent (agent.json). Public keys only. */
+export const DEMO_AGENT = "5wzEzpDFarqpnxT1mUGh6aapPJumzUJ2dJNQJQ4aC18w";
+export const PRODUCTION_AGENT = "EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD";
+
+/**
+ * --rehearsal (D82): real calls on devnet with the demo agent while the program is still
+ * upgradeable. Refused for any other key, above all the production agent, and off devnet.
+ */
+export function rehearsalRefusal(agent: string, url: string): string | null {
+  if (agent === PRODUCTION_AGENT) return "--rehearsal refuses the production agent key; the production worker stays blocked until the upgrade authority is revoked (D77)";
+  if (agent !== DEMO_AGENT) return `--rehearsal runs only with the demo agent key (${DEMO_AGENT})`;
+  if (isLocalRpc(url)) return "--rehearsal runs on devnet only";
+  return null;
+}
 /** sha256 of the constant-5000 model descriptor (probe and synthetic calls; D67). */
 const CONSTANT_MODEL_HASH = "cf48f292b9014fdbe9ad0931ecbc7725b6023091e1af52e24aeba3c2803de2aa";
 const RECONCILE_EVERY_MS = 30_000;
@@ -50,16 +64,21 @@ export async function loadSigner(env: Env, name: "AGENT" | "RESOLVER"): Promise<
   return createKeyPairSignerFromBytes(new Uint8Array(bytes as number[]));
 }
 
-export async function checkCluster(chain: ChainPort, url: string, log: Logger, signal: AbortSignal): Promise<void> {
+export async function checkCluster(chain: ChainPort, url: string, log: Logger, signal: AbortSignal, rehearsal = false): Promise<void> {
   const local = isLocalRpc(url);
   const genesis = await chain.genesisHash(signal);
+  if (rehearsal && (local || genesis !== DEVNET_GENESIS)) throw new ConfigError("--rehearsal runs on devnet only (genesis check)");
   if (!local && genesis !== DEVNET_GENESIS) throw new ConfigError(`SOLANA_RPC_URL is not devnet (genesis ${genesis}); live mode runs on devnet or a local validator only`);
   const program = await chain.account(PROGRAM_ID, signal);
   if (!program) throw new ConfigError(`program ${PROGRAM_ID} is not deployed on this cluster`);
   const pd = await chain.account(programDataAddressOf(program), signal);
   if (!pd) throw new ConfigError("program data account not found");
   const { authority } = upgradeAuthorityOf(pd);
-  log.info({ host: new URL(url).host, local, genesis, upgradeAuthority: authority ?? "none" }, "cluster checked");
+  log.info({ host: new URL(url).host, local, genesis, upgradeAuthority: authority ?? "none", rehearsal }, "cluster checked");
+  if (authority !== null && rehearsal) {
+    log.warn("rehearsal: the program is still upgradeable; demo-agent calls only, no claim uses them (D82)");
+    return;
+  }
   if (authority !== null && !local) {
     throw new ConfigError(`program ${PROGRAM_ID} is still upgradeable (authority ${authority}); revoke it with --final before sealing (D77)`);
   }
@@ -69,6 +88,8 @@ export interface LiveOptions {
   readonly root: string;
   readonly env: Env;
   readonly once: boolean;
+  /** --rehearsal (D82): demo agent on devnet only. */
+  readonly rehearsal?: boolean;
   readonly intEnv: (name: string, def: number, min: number, max: number) => number;
 }
 
@@ -79,18 +100,24 @@ export async function runLive(o: LiveOptions): Promise<number> {
   const source = env["LIVE_SOURCE"] ?? "pipeline";
   if (source !== "pipeline" && source !== "synthetic") throw new ConfigError("LIVE_SOURCE must be pipeline or synthetic");
   if (source === "synthetic" && !isLocalRpc(url)) throw new ConfigError("LIVE_SOURCE=synthetic runs on a local validator only");
-  if (env["CALIBRATION_K"] !== undefined && env["CALIBRATION_K"] !== "" && Number(env["CALIBRATION_K"]) !== 1) {
-    throw new ConfigError("CALIBRATION_K must stay off (1) in live mode until B1 is computed from the ledger (D78)");
-  }
+  // D81: CALIBRATION_K is supported (default 1.0, off); a value outside [0, 1] refuses to start.
+  const calibrationKE4 = calibrationKFrom(env);
   const failpoint = failpointFrom(env["FAILPOINT"]);
+  const rehearsal = o.rehearsal === true;
+  if (rehearsal && source !== "pipeline") throw new ConfigError("--rehearsal runs the real pipeline only");
   const base = loadDataConfig(o.root, env);
-  const liveDir = env["LIVE_DATA_DIR"] ?? join(base.dataDir, "live");
+  // The rehearsal keeps its own scratch and state (data/rehearsal/, under pnpm purge).
+  const liveDir = env["LIVE_DATA_DIR"] ?? join(base.dataDir, rehearsal ? "rehearsal" : "live");
   mkdirSync(liveDir, { recursive: true, mode: 0o700 });
   const stateDir = env["TICK_STATE_DIR"] ?? join(liveDir, "tick-state");
   mkdirSync(stateDir, { recursive: true, mode: 0o700 });
   const cfg = { ...base, dataDir: liveDir };
   const agent = await loadSigner(env, "AGENT");
   const resolver = await loadSigner(env, "RESOLVER");
+  if (rehearsal) {
+    const why = rehearsalRefusal(agent.address, url);
+    if (why) throw new ConfigError(why);
+  }
   const secrets = [...cfg.secrets, env["RESOLVER_SECRET_KEY"]].filter((s): s is string => typeof s === "string" && s.length >= 8);
   const log = createLogger(secrets, undefined, env["LOG_LEVEL"] ?? "info");
 
@@ -110,7 +137,7 @@ export async function runLive(o: LiveOptions): Promise<number> {
   const rt = source === "pipeline" ? openRuntime(cfg, log) : null;
   try {
     const chain = new KitChain(url);
-    await checkCluster(chain, url, log, stop.signal);
+    await checkCluster(chain, url, log, stop.signal, rehearsal);
     if (rt && cfg.provider !== "key") throw new ConfigError("live mode needs CG_PROVIDER=key");
     const sdb = rt ? new ShadowDb(rt.db) : null;
     const engine = await LiveEngine.create({
@@ -146,9 +173,12 @@ export async function runLive(o: LiveOptions): Promise<number> {
       scout: DEFAULT_SCOUT,
       llmMode: (env["LLM_JSON_MODE"] ?? "json_schema") as JsonMode,
       analystRuns: ensembleRunsFrom(env),
+      calibrationKE4,
     };
     if (!["json_schema", "json_object", "prompt_only"].includes(tickCfg.llmMode)) throw new ConfigError("LLM_JSON_MODE must be json_schema, json_object or prompt_only");
     const syntheticCalls = o.intEnv("SYNTHETIC_CALLS", 2, 1, 10);
+    // D82: the rehearsal stops scouting once this many calls are sealed (caps the demo agent's spend).
+    const rehearsalMaxCalls = o.intEnv("REHEARSAL_MAX_CALLS", 5, 1, 20);
     const label = env["CHAOS_LABEL"] ?? "default";
 
     const tick = async (): Promise<unknown> => {
@@ -160,12 +190,17 @@ export async function runLive(o: LiveOptions): Promise<number> {
           if (engine.everHad(pool)) continue;
           const t0 = Number(chooseT0(await chain.chainTime(stop.signal)));
           const ruleId = RULES.LP_HOLD_1H;
-          await engine.admit({ pool, dex: null, ruleId, pBps: 5000, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, decidedAtMs: realClock.nowMs(), modelIdHash: CONSTANT_MODEL_HASH, gateBits: 0, source: "synthetic" }, stop.signal);
+          await engine.admit({ pool, dex: null, ruleId, pBps: 5000, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, decidedAtMs: realClock.nowMs(), modelIdHash: CONSTANT_MODEL_HASH, gateBits: 0, claimIds: [], source: "synthetic" }, stop.signal);
           admitted++;
         }
         return { synthetic_admitted: admitted };
       }
       if (!rt || !sdb) throw new Error("unreachable");
+      // B1 from the agent's resolved calls on chain, read once per tick (D81).
+      const b1 = await engine.b1Table(stop.signal);
+      const sealed = engine.all().filter((r) => r.state !== "REJECTED").length;
+      const scout = !rehearsal || sealed < rehearsalMaxCalls;
+      if (!scout) log.info({ sealed, max: rehearsalMaxCalls }, "rehearsal: call cap reached; reveal and resolve only");
       return shadowTick(
         {
           rt,
@@ -178,12 +213,13 @@ export async function runLive(o: LiveOptions): Promise<number> {
           ...(o.once ? { onceGuards: { breakerFile: join(stateDir, "llm-breakers.json") } } : {}),
           live: {
             hasOpen: (pool, ruleId) => engine.hasOpen(pool, ruleId),
+            b1Bps: (ruleId) => b1[ruleId] ?? 5000,
             admit: async (pool: string, dex: string | null, call: CallDecision, signal?: AbortSignal) => {
-              await engine.admit({ pool, dex, ruleId: call.ruleId, pBps: call.pBps, t0: call.t0, horizonTs: call.horizonTs, decidedAtMs: call.decidedAtMs, modelIdHash: call.modelIdHash, gateBits: call.gates.passed, source: "pipeline" }, signal);
+              await engine.admit({ pool, dex, ruleId: call.ruleId, pBps: call.pBps, t0: call.t0, horizonTs: call.horizonTs, decidedAtMs: call.decidedAtMs, modelIdHash: call.modelIdHash, gateBits: call.gates.passed, claimIds: call.claimIds, source: "pipeline", model: call.model, rawPBps: call.rawPBps, b1Bps: call.b1Bps, calibrationKE4: call.calibrationKE4 }, signal);
             },
           },
         },
-        tickCfg,
+        scout ? tickCfg : { ...tickCfg, maxCandidates: 0 },
         stop.signal,
       );
     };
@@ -193,7 +229,9 @@ export async function runLive(o: LiveOptions): Promise<number> {
       await engine.advance(stop.signal);
       const t = await tick();
       await engine.advance(stop.signal);
-      const summary = { tick: t, engine: engine.stats, open: engine.open().map((r) => ({ state: r.state, rule: r.ruleId, horizon_ts: r.horizonTs })) };
+      const states: Record<string, number> = {};
+      for (const r of engine.all()) states[r.state] = (states[r.state] ?? 0) + 1;
+      const summary = { tick: t, engine: engine.stats, records: states, open: engine.open().map((r) => ({ state: r.state, rule: r.ruleId, horizon_ts: r.horizonTs })) };
       console.log(JSON.stringify(summary));
       writeFileSync(join(liveDir, "last-tick.json"), `${JSON.stringify(summary)}\n`, { mode: 0o600 });
       return 0;

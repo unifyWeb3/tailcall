@@ -46,6 +46,11 @@ export interface LiveRecord {
   readonly commitment: string;
   /** "pipeline" (the agent) or "synthetic" (chaos runs, local validator only). */
   readonly source: "pipeline" | "synthetic";
+  /** D80/D81: the answering model, the analyst's raw p, the B1 and K behind the sealed p. Secret until the reveal. */
+  readonly model?: string;
+  readonly rawPBps?: number;
+  readonly b1Bps?: number;
+  readonly calibrationKE4?: number;
   state: CallState;
   reason?: string;
   outcome?: boolean;

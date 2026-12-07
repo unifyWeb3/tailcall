@@ -12,7 +12,7 @@ import { deriveSubKeys, sha256, toHex, utf8 } from "@tailcall/core";
 import type { Clock } from "@tailcall/data";
 import { InvariantError, LiveEngine, syntheticPool, type ResolveAttempt } from "../src/live/engine.js";
 import { failpointFrom, FAILPOINTS, type Failpoint } from "../src/live/failpoint.js";
-import { checkCluster, DEVNET_GENESIS, isLocalRpc, loadSigner, runLive } from "../src/live/run.js";
+import { checkCluster, DEMO_AGENT, DEVNET_GENESIS, isLocalRpc, loadSigner, PRODUCTION_AGENT, rehearsalRefusal, runLive } from "../src/live/run.js";
 import { LiveStore, type LiveRecord } from "../src/live/store.js";
 
 const disc = (p: string, n: string): string => toHex(sha256(utf8(`${p}:${n}`)).slice(0, 8));
@@ -62,6 +62,7 @@ class FakeChain implements ChainPort {
     this.txs.set(tx.sig, { state: "confirmed" });
   }
   async status(sig: string): Promise<TxStatus> { return this.txs.get(sig) ?? { state: "none" }; }
+  async agentCallAccounts(agent: Address): Promise<Uint8Array[]> { return [...this.calls.values()].filter((c) => c.agent === agent).map((c) => this.encodeCall(c)); }
 
   private preflight(hex: string, acc: Address[]): string | null {
     const d = Buffer.from(hex, "hex");
@@ -141,7 +142,7 @@ async function engine(r: Rig, crashAt?: Failpoint, crashOnHit = 1): Promise<Live
 const POOL = syntheticPool(sha256(utf8("tailcall/test/pool")));
 function admission(r: Rig) {
   const t0 = Number((r.chain.time / 60n + 4n) * 60n);
-  return { pool: POOL, dex: null, ruleId: 1, pBps: 6100, t0, horizonTs: t0 + 3600, decidedAtMs: Number(r.chain.time) * 1000, modelIdHash: "cf48f292b9014fdbe9ad0931ecbc7725b6023091e1af52e24aeba3c2803de2aa", gateBits: 3, source: "pipeline" as const };
+  return { pool: POOL, dex: null, ruleId: 1, pBps: 6100, t0, horizonTs: t0 + 3600, decidedAtMs: Number(r.chain.time) * 1000, modelIdHash: "cf48f292b9014fdbe9ad0931ecbc7725b6023091e1af52e24aeba3c2803de2aa", gateBits: 3, claimIds: [1, 25, 41], source: "pipeline" as const };
 }
 
 /** Runs the whole life of one call; a Crash at any point restarts with a fresh engine. */
@@ -181,6 +182,8 @@ describe("live engine: outbox, reconciler, failpoints (section 9, D78)", () => {
     expect(rec.history.map((h) => h.to)).toEqual(["VERIFIED", "SEALING", "SENT", "COMMITTED", "REVEAL_DUE", "REVEALED", "RESOLVE_DUE", "RESOLVED"]);
     const chainCall = [...r.chain.calls.values()][0] as FakeCall;
     expect(chainCall.pBps).toBe(6100);
+    // D80: the claim template ids are sealed in bytes 90-98 (count, then ids, zero-padded).
+    expect(rec.callBytes.slice(180)).toBe("030119290000000000");
     expect(chainCall.outcome).toBe(true);
     const ledger = JSON.parse(readFileSync(join(r.dir, "ledger", `${rec.callId}.json`), "utf8")) as { status: string; outcome: boolean; salt: string };
     expect(ledger).toMatchObject({ status: "Resolved", outcome: true });
@@ -196,6 +199,20 @@ describe("live engine: outbox, reconciler, failpoints (section 9, D78)", () => {
       });
     }
   }
+
+  it("B1 for live calibration comes from the agent's resolved calls on chain (D81); 5000 when none", async () => {
+    const r = await rig();
+    const e0 = await engine(r);
+    expect(await e0.b1Table()).toEqual({ 1: 5000, 2: 5000 });
+    const rec = await lifecycle(r); // LP_HOLD_1H, resolved YES
+    expect(rec.state).toBe("RESOLVED");
+    const e = await engine(r);
+    expect(await e.b1Table()).toEqual({ 1: 9900, 2: 5000 }); // 1 of 1 YES, clamped to 9900
+    // Another agent's resolved call does not count.
+    const other = [...r.chain.calls.values()][0] as FakeCall;
+    other.agent = (await generateKeyPairSigner()).address;
+    expect(await e.b1Table()).toEqual({ 1: 5000, 2: 5000 });
+  });
 
   it("unresolvable: GONE waits for horizon + 6 h on chain, then marks it once", async () => {
     const r = await rig();
@@ -301,11 +318,25 @@ describe("live boot refusals (D77, D78)", () => {
     await expect(checkCluster(empty, "https://api.devnet.solana.com", log, signal)).rejects.toThrow("not deployed");
   });
 
+  it("--rehearsal: only the demo agent key, never the production key, devnet only; an upgradeable program is accepted (D82)", async () => {
+    expect(rehearsalRefusal(PRODUCTION_AGENT, "https://api.devnet.solana.com")).toContain("refuses the production agent key");
+    expect(rehearsalRefusal((await generateKeyPairSigner()).address, "https://api.devnet.solana.com")).toContain("only with the demo agent key");
+    expect(rehearsalRefusal(DEMO_AGENT, "http://127.0.0.1:8899")).toContain("devnet only");
+    expect(rehearsalRefusal(DEMO_AGENT, "https://api.devnet.solana.com")).toBeNull();
+    const auth = (await generateKeyPairSigner()).address;
+    await expect(checkCluster(await cluster(DEVNET_GENESIS, auth), "https://api.devnet.solana.com", log, signal, true)).resolves.toBeUndefined();
+    await expect(checkCluster(await cluster("local-genesis", auth), "http://127.0.0.1:8899", log, signal, true)).rejects.toThrow("devnet only");
+    await expect(checkCluster(await cluster("5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d", auth), "https://api.mainnet-beta.solana.com", log, signal, true)).rejects.toThrow("devnet only");
+    // Without --rehearsal the same devnet program still blocks the worker.
+    await expect(checkCluster(await cluster(DEVNET_GENESIS, auth), "https://api.devnet.solana.com", log, signal)).rejects.toThrow("still upgradeable");
+  });
+
   it("config refusals: no RPC URL, synthetic off local, calibration on, unknown failpoint, bad keys", async () => {
     const base = { root: "/nonexistent", once: true, intEnv: (_n: string, d: number) => d };
     await expect(runLive({ ...base, env: {} })).rejects.toThrow("SOLANA_RPC_URL is required");
     await expect(runLive({ ...base, env: { SOLANA_RPC_URL: "https://api.devnet.solana.com", LIVE_SOURCE: "synthetic" } })).rejects.toThrow("local validator only");
-    await expect(runLive({ ...base, env: { SOLANA_RPC_URL: "http://127.0.0.1:8899", CALIBRATION_K: "0.8" } })).rejects.toThrow("CALIBRATION_K");
+    await expect(runLive({ ...base, env: { SOLANA_RPC_URL: "http://127.0.0.1:8899", CALIBRATION_K: "1.5" } })).rejects.toThrow("CALIBRATION_K");
+    await expect(runLive({ ...base, env: { SOLANA_RPC_URL: "http://127.0.0.1:8899", CALIBRATION_K: "-0.1" } })).rejects.toThrow("CALIBRATION_K");
     expect(() => failpointFrom("after_lunch")).toThrow("FAILPOINT must be one of");
     await expect(loadSigner({}, "AGENT")).rejects.toThrow("is required");
     await expect(loadSigner({ AGENT_SECRET_KEY: "[1,2,3]" }, "AGENT")).rejects.toThrow("64 bytes");

@@ -21,10 +21,10 @@ describe("client and program agree (programs/tailcall/src/lib.rs)", () => {
   });
 
   it("seal() reproduces the docs/HASHING.md vector (agent 0x01, pool 0x02)", () => {
-    const s = seal(addr(1), { ruleId: 1, pool: new Uint8Array(32).fill(2), t0: 1_796_396_400n, horizonTs: 1_796_400_000n, pBps: 8200, thresholdParam: 500_000, modelIdHash: sha256(utf8("synthetic-model/v1")), gateBits: 1023, claimIds: [1, 4, 9] }, fromHex("b322bd931b4903172c6d953636680155fc2c14331d0f22aefd4382d958ec6eac"));
+    const s = seal(addr(1), { ruleId: 1, pool: new Uint8Array(32).fill(2), t0: 1_796_396_400n, horizonTs: 1_796_400_000n, pBps: 8200, thresholdParam: 500_000, modelIdHash: sha256(utf8("synthetic-model/v1")), gateBits: 1023, claimIds: [1, 25, 41] }, fromHex("b322bd931b4903172c6d953636680155fc2c14331d0f22aefd4382d958ec6eac"));
     expect(s.callId).toBe(11_814_523_718_063_777_106n);
     expect(toHex(s.salt)).toBe("93fae9d574360e7a174d42e986bfde12df1d87bd85bc42898799941f11b22f85");
-    expect(toHex(s.commitment)).toBe("3681930641ad857019cc2ce687e28ef7487d7205fdd7098519d2526d19198ebe");
+    expect(toHex(s.commitment)).toBe("8311973e0e481dc68e66b860e8707e45ddc2889e208563363ddd55bc366a4d6d");
   });
 
   it("instruction data: Anchor discriminator then Borsh arguments", () => {

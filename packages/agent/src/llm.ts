@@ -27,8 +27,19 @@ export const LLM_TIMEOUT_MS = 45_000;
 /** Consecutive failures that open a model's breaker, and how long it stays open (D68). */
 export const LLM_BREAKER_THRESHOLD = 3;
 export const LLM_BREAKER_COOLDOWN_MS = 10 * 60_000;
-/** Health probe timeout per model at the start of a --once tick (D69). */
+/** Health probe timeout per fallback model at the start of a --once tick (D69). */
 export const LLM_HEALTH_TIMEOUT_MS = 8_000;
+/**
+ * The primary model's probe: 20 s per attempt and one retry (D79). Its 8 s probe timed out on
+ * minimax while the model still answered calls within its 60 s call timeout (rehearsal 2026-12-06).
+ */
+export const LLM_PRIMARY_HEALTH_TIMEOUT_MS = 20_000;
+export const LLM_PRIMARY_HEALTH_ATTEMPTS = 2;
+
+/** Probe timeout and attempts for the model at `index` in the chain. */
+export function healthProbePlan(index: number): { readonly timeoutMs: number; readonly attempts: number } {
+  return index === 0 ? { timeoutMs: LLM_PRIMARY_HEALTH_TIMEOUT_MS, attempts: LLM_PRIMARY_HEALTH_ATTEMPTS } : { timeoutMs: LLM_HEALTH_TIMEOUT_MS, attempts: 1 };
+}
 
 /** One model's breaker as persisted between --once ticks (D69). Model ids and counts only. */
 export interface BreakerRecord extends BreakerSnapshot {
@@ -39,7 +50,10 @@ export interface HealthResult {
   readonly model: string;
   /** "ok", "failed" (breaker opened), or "skipped" (breaker open, cooldown not over). */
   readonly status: "ok" | "failed" | "skipped";
+  /** Latency of the last attempt (the one that answered, when status is ok). */
   readonly latencyMs: number;
+  /** Requests sent: up to 2 for the primary, 1 for a fallback; 0 when skipped. */
+  readonly attempts: number;
   readonly error: string | null;
 }
 
@@ -185,20 +199,29 @@ export class LlmClient {
    */
   async healthProbe(signal?: AbortSignal): Promise<HealthResult[]> {
     const out: HealthResult[] = [];
-    for (const model of this.models) {
+    for (const [index, model] of this.models.entries()) {
       const b = this.breaker(model);
       if (!b.tryAcquire()) {
-        out.push({ model, status: "skipped", latencyMs: 0, error: "circuit open" });
+        out.push({ model, status: "skipped", latencyMs: 0, attempts: 0, error: "circuit open" });
         continue;
       }
-      const r = await this.once(model, { purpose: "health", system: "Reply with the word OK.", user: "OK?", schemaName: "health", schema: {}, maxTokens: 16, mode: "prompt_only", timeoutMs: LLM_HEALTH_TIMEOUT_MS, ...(signal ? { signal } : {}) });
-      // An HTTP 200 means the model is serving, even if a short cap left no content.
+      const plan = healthProbePlan(index);
+      let r: LlmResult | undefined;
+      let attempts = 0;
+      while (attempts < plan.attempts) {
+        attempts++;
+        r = await this.once(model, { purpose: "health", system: "Reply with the word OK.", user: "OK?", schemaName: "health", schema: {}, maxTokens: 16, mode: "prompt_only", timeoutMs: plan.timeoutMs, ...(signal ? { signal } : {}) });
+        // An HTTP 200 means the model is serving, even if a short cap left no content.
+        if (r.httpStatus === 200 || r.error === "aborted") break;
+      }
+      if (!r) continue;
       if (r.httpStatus === 200) {
         b.onSuccess();
-        out.push({ model, status: "ok", latencyMs: r.latencyMs, error: null });
+        out.push({ model, status: "ok", latencyMs: r.latencyMs, attempts, error: null });
       } else {
+        // The breaker opens only when every attempt failed.
         if (r.error !== "aborted") b.trip();
-        out.push({ model, status: "failed", latencyMs: r.latencyMs, error: r.error });
+        out.push({ model, status: "failed", latencyMs: r.latencyMs, attempts, error: r.error });
       }
     }
     return out;

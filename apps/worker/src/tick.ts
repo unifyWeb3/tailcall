@@ -50,6 +50,8 @@ export interface TickDeps {
    */
   readonly live?: {
     hasOpen(pool: string, ruleId: number): boolean;
+    /** B1 from the chain (D81), replacing the scratch table's. */
+    b1Bps(ruleId: number): number;
     admit(pool: string, dex: string | null, call: CallDecision, signal?: AbortSignal): Promise<void>;
   };
 }
@@ -139,7 +141,7 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
       log.warn({ err: e instanceof Error ? e.message : "error" }, "breaker state unreadable; starting closed");
     }
     health = await d.llm.healthProbe(signal);
-    log.info({ health: health.map((x) => ({ model: x.model, status: x.status, latencyMs: x.latencyMs })) }, "llm health probe");
+    log.info({ health: health.map((x) => ({ model: x.model, status: x.status, latencyMs: x.latencyMs, attempts: x.attempts })) }, "llm health probe");
   }
   const allDown = health !== undefined && !health.some((x) => x.status === "ok");
   if (allDown) {
@@ -175,7 +177,7 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
           lpDexListed: () => null,
           ...(cfg.analystRuns !== undefined ? { analystRuns: cfg.analystRuns } : {}),
           ...(cfg.calibrationKE4 !== undefined ? { calibrationKE4: cfg.calibrationKE4 } : {}),
-          b1Bps: (rule) => sdb.b1Bps(RULES[rule], cfg.probe ? "probe" : "shadow"),
+          b1Bps: (rule) => (d.live ? d.live.b1Bps(RULES[rule]) : sdb.b1Bps(RULES[rule], cfg.probe ? "probe" : "shadow")),
           ...(signal ? { signal } : {}),
         });
         analysed++;
@@ -190,6 +192,10 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
         }
         // Failed analyst runs: counted here and kept in llm_log (purged at 24 h); never on the card.
         log.info({ status: r.card.status, calls: r.calls.length, llmCalls: r.llmCalls, failedRuns: r.failedRuns.length }, "candidate analysed");
+        // Which model answered each call (D79). Never p, raw p or B1 here: job logs are public on
+        // Actions and p is secret until the reveal; those go to shadow_calls and the encrypted
+        // live record, and into the public ledger record after the reveal.
+        for (const call of r.calls) log.info({ rule: call.rule, model: call.model }, "call made");
       } catch (e) {
         if (signal?.aborted) break;
         if (e instanceof Error && e.name === "InvariantError") throw e;

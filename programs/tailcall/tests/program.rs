@@ -375,10 +375,12 @@ fn hashing_matches_the_published_vectors() {
     let id = derive_call_id(&agent, &[2; 32], 1, 1_796_396_400);
     assert_eq!(id, 11_814_523_718_063_777_106);
     let hex = |s: &str| (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect::<Vec<u8>>();
-    let bytes = hex("0101020202020202020202020202020202020202020202020202020202020202020270d5126b0000000080e3126b00000000082020a10700d8f22105bc47a7049438bc83bb6208110770eb4204ffd213352d0fd9d003fb7cff03030104090000000000");
+    let bytes = hex("0101020202020202020202020202020202020202020202020202020202020202020270d5126b0000000080e3126b00000000082020a10700d8f22105bc47a7049438bc83bb6208110770eb4204ffd213352d0fd9d003fb7cff03030119290000000000");
     let mut salt = [0u8; 32];
     salt.copy_from_slice(&hex("93fae9d574360e7a174d42e986bfde12df1d87bd85bc42898799941f11b22f85"));
-    assert_eq!(commitment_of(&agent, id, &bytes, &salt).to_vec(), hex("3681930641ad857019cc2ce687e28ef7487d7205fdd7098519d2526d19198ebe"));
+    assert_eq!(commitment_of(&agent, id, &bytes, &salt).to_vec(), hex("8311973e0e481dc68e66b860e8707e45ddc2889e208563363ddd55bc366a4d6d"));
     let parsed = tailcall::parse_call_bytes(&bytes).unwrap();
     assert_eq!((parsed.rule_id, parsed.t0, parsed.horizon_ts, parsed.p_bps, parsed.threshold_param, parsed.claim_count), (1, 1_796_396_400, 1_796_400_000, 8200, 500_000, 3));
+    // D80: claim ids 1, 25, 41 (reserve_usd, mint_authority, lp_1h_removed_usd) at bytes 91-93.
+    assert_eq!(&bytes[90..99], &[3, 1, 25, 41, 0, 0, 0, 0, 0]);
 }

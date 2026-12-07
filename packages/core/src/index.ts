@@ -17,3 +17,4 @@ export * from "./resolve.js";
 export * from "./paidApi.js";
 export * from "./attributionCheck.js";
 export * from "./callState.js";
+export * from "./claims.js";

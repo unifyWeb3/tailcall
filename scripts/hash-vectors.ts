@@ -2,6 +2,7 @@
 // parses that block from the doc and recomputes every value, so doc and code cannot drift.
 // Run: pnpm exec tsx scripts/hash-vectors.ts
 import {
+  claimIdsOf,
   brierE8,
   canonicalize,
   commitment,
@@ -44,6 +45,8 @@ const ledgerKey = new Uint8Array(32).fill(5);
 const sub = deriveSubKeys(ledgerKey);
 const modelIdHash = sha256(utf8("synthetic-model/v1"));
 
+// D80: the claim ids come from the registry, for three named features.
+const claimFeatures = ["reserve_usd", "mint_authority", "lp_1h_removed_usd"];
 const call: SealedCall = {
   ruleId: RULES.LP_HOLD_1H,
   pool: fill(2),
@@ -53,7 +56,7 @@ const call: SealedCall = {
   thresholdParam: 500_000,
   modelIdHash,
   gateBits: ALL_GATES_MASK,
-  claimIds: [1, 4, 9],
+  claimIds: claimIdsOf(claimFeatures),
 };
 const callId = deriveCallId(fill(1), fill(2), RULES.LP_HOLD_1H, 1796396400n);
 const salt = deriveSalt(sub.salt, callId);
@@ -88,7 +91,8 @@ const vectors = {
     threshold_param: 500000,
     model_id_utf8: "synthetic-model/v1",
     gate_bits: ALL_GATES_MASK,
-    claim_ids: [1, 4, 9],
+    claim_features: claimFeatures,
+    claim_ids: claimIdsOf(claimFeatures),
     salt_hex: toHex(salt),
     canonical_call_bytes_hex: toHex(canonicalCallBytes(call)),
     commitment_hex: toHex(commitment(fill(1), callId, call, salt)),

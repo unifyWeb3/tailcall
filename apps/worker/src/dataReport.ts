@@ -4,7 +4,8 @@
 //   2. calls per hour, a projection of resolved calls per rule by the evaluation cut-off, and, below
 //      the target, the volume each gate relaxation would add (from the aggregate scout funnel and
 //      the abstention counts);
-//   3. calibration: raw p against outcomes in buckets of 1,000 bps, per model;
+//   3. calls per model (which model answered each call; D79), and calibration: raw p against
+//      outcomes in buckets of 1,000 bps, per model;
 //   4. base rates under the candidate-threshold grid and the fixed selection rule
 //      (docs/PROPOSAL_RULE_THRESHOLDS.md): a proposal input, never applied by this code.
 import { isRuleId, LP_CAP_GRID_USD, NO_CRASH_FLOOR_GRID_PCT, RULE_SPECS } from "@tailcall/core";
@@ -108,6 +109,8 @@ export interface SourceSection {
   readonly relaxations: readonly Relaxation[];
   readonly funnel_ticks: number;
   readonly funnel_per_active_hour: Readonly<Record<string, number>>;
+  /** Calls per answering model and rule, with their status (D79). Probe calls show the constant model. */
+  readonly calls_per_model: readonly { model: string; rule: string; calls: number; open: number; resolved: number; unresolvable: number }[];
   readonly calibration: readonly { model: string; rule: string; buckets: readonly CalibrationBucket[] }[];
   readonly threshold_grid: readonly ThresholdGrid[];
   /** Per-rule filter counts since the counters began (D75): what happens to a rule once the analyst stage is reached. */
@@ -345,7 +348,13 @@ export function buildSourceSection(db: Db, source: Source, nowMs: number, cutoff
     }
   }
 
-  // 3. Calibration: raw p against outcomes, per model and rule.
+  // 3. Calls per model (D79), then calibration: raw p against outcomes, per model and rule.
+  const modelOf = `COALESCE(model, CASE WHEN source = 'probe' THEN 'constant-5000' ELSE '(model not recorded)' END)`;
+  const calls_per_model = (
+    db
+      .prepare(`SELECT ${modelOf} AS model, rule_id, COUNT(*) AS calls, SUM(status = 'OPEN') AS open, SUM(status = 'RESOLVED') AS resolved, SUM(status = 'UNRESOLVABLE') AS unresolvable FROM shadow_calls WHERE source = ? AND decided_at * 1000 >= ? GROUP BY 1, 2 ORDER BY 1, 2`)
+      .all(source, since) as { model: string; rule_id: number; calls: number; open: number; resolved: number; unresolvable: number }[]
+  ).map((r) => ({ model: r.model, rule: isRuleId(r.rule_id) ? RULE_SPECS[r.rule_id].name : String(r.rule_id), calls: r.calls, open: r.open, resolved: r.resolved, unresolvable: r.unresolvable }));
   const cal = db
     .prepare(`SELECT COALESCE(model, CASE WHEN source = 'probe' THEN 'constant-5000' ELSE '(model not recorded)' END) AS model, rule_id, COALESCE(raw_p_bps, p_bps) AS p, outcome FROM shadow_calls WHERE source = ? AND status = 'RESOLVED' AND decided_at * 1000 >= ?`)
     .all(source, since) as { model: string; rule_id: number; p: number; outcome: number }[];
@@ -391,6 +400,7 @@ export function buildSourceSection(db: Db, source: Source, nowMs: number, cutoff
     relaxations,
     funnel_ticks: funnelTicks.t,
     funnel_per_active_hour,
+    calls_per_model,
     calibration,
     threshold_grid,
     filters,
@@ -459,7 +469,13 @@ export function dataReportMarkdown(r: DataReport): string {
       L.push("", `Relaxations (estimates, not applied; funnel over ${s.funnel_ticks} ticks):`, "", "| Change | Evidence | Extra resolved by cut-off |", "|---|---|---|");
       for (const x of s.relaxations) L.push(`| ${x.change} | ${x.evidence} | ${Object.entries(x.extra_resolved_by_cutoff).map(([k, n]) => `${k} +${n}`).join(", ")} |`);
     }
-    L.push("", "### 3. Calibration (raw p vs outcomes, 1,000 bps buckets)", "");
+    L.push("", "### 3. Calls per model (which model answered; D79)", "");
+    if (s.calls_per_model.length === 0) L.push("No calls yet.");
+    else {
+      L.push("| Model | Rule | Calls | Open | Resolved | Unresolvable |", "|---|---|---|---|---|---|");
+      for (const m of s.calls_per_model) L.push(`| ${m.model} | ${m.rule} | ${m.calls} | ${m.open} | ${m.resolved} | ${m.unresolvable} |`);
+    }
+    L.push("", "### 3b. Calibration (raw p vs outcomes, 1,000 bps buckets)", "");
     if (s.calibration.length === 0) L.push("No resolved calls yet.");
     for (const c of s.calibration) {
       L.push(`${c.model}, ${c.rule}:`, "", "| Bucket (bps) | n | YES | Mean raw p | Observed YES | Wilson 95% |", "|---|---|---|---|---|---|");

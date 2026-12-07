@@ -17,6 +17,7 @@ import {
   type CallEvent, type CallState, type ChainCallStatus, type RuleId,
 } from "@tailcall/core";
 import { writeFileAtomic, type Clock } from "@tailcall/data";
+import { b1FromCounts } from "@tailcall/agent";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Logger } from "pino";
@@ -55,7 +56,13 @@ export interface Admission {
   readonly decidedAtMs: number;
   readonly modelIdHash: string;
   readonly gateBits: number;
+  /** Claim template ids (D80); empty for synthetic calls. */
+  readonly claimIds: readonly number[];
   readonly source: LiveRecord["source"];
+  readonly model?: string;
+  readonly rawPBps?: number;
+  readonly b1Bps?: number;
+  readonly calibrationKE4?: number;
 }
 
 export interface EngineDeps {
@@ -140,6 +147,29 @@ export class LiveEngine {
     this.d.log.info({ agent: this.agentPda, sig: tx.sig }, "agent account created");
   }
 
+  /**
+   * B1 per rule for calibration at a decision now (D81): the YES share among this agent's calls of
+   * the rule resolved on chain so far (`final_ts` ≤ chain time), clamped to [100, 9900]; 5000 when
+   * there are none. Read from the Call accounts, not local records: the chain is the ledger.
+   */
+  async b1Table(signal?: AbortSignal): Promise<Readonly<Record<number, number>>> {
+    const chainNow = await this.d.chain.chainTime(signal);
+    const counts = new Map<number, { n: number; yes: number }>();
+    for (const data of await this.d.chain.agentCallAccounts(this.agentPda, signal)) {
+      const c = decodeCall(data);
+      if (c.agent !== this.agentPda || c.status !== "Resolved" || c.outcome === null || c.finalTs > chainNow) continue;
+      const k = counts.get(c.ruleId) ?? { n: 0, yes: 0 };
+      k.n++;
+      if (c.outcome) k.yes++;
+      counts.set(c.ruleId, k);
+    }
+    return Object.fromEntries(Object.keys(RULE_SPECS).map((id) => [Number(id), b1FromCounts(counts.get(Number(id))?.n ?? 0, counts.get(Number(id))?.yes ?? 0)]));
+  }
+
+  all(): LiveRecord[] {
+    return this.d.store.list();
+  }
+
   open(): LiveRecord[] {
     return this.d.store.list().filter((r) => !TERMINAL_STATES.includes(r.state));
   }
@@ -168,7 +198,7 @@ export class LiveEngine {
       thresholdParam: spec.thresholdParam,
       modelIdHash: fromHex(a.modelIdHash),
       gateBits: a.gateBits,
-      claimIds: [],
+      claimIds: [...a.claimIds],
     };
     const s = seal(this.d.agent.address, call, this.d.saltKey);
     const r: LiveRecord = {
@@ -187,6 +217,10 @@ export class LiveEngine {
       callBytes: toHex(s.callBytes),
       commitment: toHex(s.commitment),
       source: a.source,
+      ...(a.model !== undefined ? { model: a.model } : {}),
+      ...(a.rawPBps !== undefined ? { rawPBps: a.rawPBps } : {}),
+      ...(a.b1Bps !== undefined ? { b1Bps: a.b1Bps } : {}),
+      ...(a.calibrationKE4 !== undefined ? { calibrationKE4: a.calibrationKE4 } : {}),
       state: "DRAFT",
       resolveAttempts: 0,
       resolveNextAtMs: 0,
@@ -460,6 +494,8 @@ export class LiveEngine {
     const key = ({ commit: "committed", reveal: "revealed", resolve: "resolved", unresolvable: "unresolvable" } as const)[row.action];
     this.stats[key]++;
     this.d.log.info({ callId: r.callId, action: row.action, sig: row.sig }, "confirmed on chain");
+    // p is public from the reveal on: only then are raw p, B1 and K logged (D81).
+    if (row.action === "reveal") this.d.log.info({ callId: r.callId, rule: r.ruleId, model: r.model ?? null, pBps: r.pBps, rawPBps: r.rawPBps ?? null, b1Bps: r.b1Bps ?? null, calibrationKE4: r.calibrationKE4 ?? null }, "revealed call");
     if (row.action !== "commit") this.writeLedger(r, await this.readCall(r, signal));
   }
 
@@ -507,6 +543,10 @@ export class LiveEngine {
       t0: r.t0,
       horizon_ts: r.horizonTs,
       p_bps: r.pBps,
+      model: r.model ?? null,
+      raw_p_bps: r.rawPBps ?? null,
+      b1_bps: r.b1Bps ?? null,
+      calibration_k_e4: r.calibrationKE4 ?? null,
       commitment: r.commitment,
       canonical_call_bytes: r.callBytes,
       salt: toHex(deriveSalt(this.d.saltKey, BigInt(r.callId))),

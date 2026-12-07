@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   brierE8,
+  claimIdsOf,
   cacheName,
   canonicalCallBytes,
   canonicalize,
@@ -32,7 +33,7 @@ interface Vectors {
   record: { input: EvidenceRecord; leaf: string };
   merkle: Record<string, string | string[] | { side: "left" | "right"; hash: string }[]>;
   keys: Record<string, string>;
-  call: Record<string, string | number | number[]>;
+  call: Record<string, string | number | number[] | string[]>;
   brier_e8: { p_bps: number; outcome: boolean; brier_e8: string }[];
 }
 const V = JSON.parse(m[1]) as Vectors;
@@ -80,6 +81,8 @@ describe("docs/HASHING.md vectors", () => {
     };
     expect(toHex(canonicalCallBytes(call))).toBe(c["canonical_call_bytes_hex"]);
     expect(toHex(commitment(agent, callId, call, salt))).toBe(c["commitment_hex"]);
+    // D80: the vector's claim ids are the registry's ids of its named features.
+    expect(claimIdsOf(c["claim_features"] as string[])).toEqual(c["claim_ids"]);
   });
 
   it("brier fixed point", () => {

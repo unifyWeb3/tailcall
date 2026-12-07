@@ -70,7 +70,7 @@ instead of creating a second call. `window_start` = `t0`.
 | 56 | 32 | model_id_hash: sha256 of the UTF-8 bytes of our model descriptor string: the model id, plus `#` and the canonical JSON of its fixed request options when it has some (D68, docs/CLAIM_LEDGER_ADDENDUM_2026-12-05-model-chain.md). Not Coingecko data |
 | 88 | 2 | gate_bits, u16 LE: gates that ran and passed (`packages/core/src/rules.ts`) |
 | 90 | 1 | claim_count, 0..8 |
-| 91 | 8 | claim template ids (ours), u8 each, strictly ascending, 1..255, zero-padded |
+| 91 | 8 | claim template ids (ours, docs/CLAIM_REGISTRY.md), u8 each, strictly ascending, 1..255, zero-padded |
 
 Rule registry (append-only: an id is never reused or renumbered; the 24h horizon was cut before
 an id was assigned):
@@ -204,14 +204,19 @@ values; no Coingecko response appears in this file.
     "threshold_param": 500000,
     "model_id_utf8": "synthetic-model/v1",
     "gate_bits": 1023,
+    "claim_features": [
+      "reserve_usd",
+      "mint_authority",
+      "lp_1h_removed_usd"
+    ],
     "claim_ids": [
       1,
-      4,
-      9
+      25,
+      41
     ],
     "salt_hex": "93fae9d574360e7a174d42e986bfde12df1d87bd85bc42898799941f11b22f85",
-    "canonical_call_bytes_hex": "0101020202020202020202020202020202020202020202020202020202020202020270d5126b0000000080e3126b00000000082020a10700d8f22105bc47a7049438bc83bb6208110770eb4204ffd213352d0fd9d003fb7cff03030104090000000000",
-    "commitment_hex": "3681930641ad857019cc2ce687e28ef7487d7205fdd7098519d2526d19198ebe"
+    "canonical_call_bytes_hex": "0101020202020202020202020202020202020202020202020202020202020202020270d5126b0000000080e3126b00000000082020a10700d8f22105bc47a7049438bc83bb6208110770eb4204ffd213352d0fd9d003fb7cff03030119290000000000",
+    "commitment_hex": "8311973e0e481dc68e66b860e8707e45ddc2889e208563363ddd55bc366a4d6d"
   },
   "brier_e8": [
     {

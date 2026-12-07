@@ -6,9 +6,9 @@ import {
   appendTransactionMessageInstruction, assertIsTransactionWithBlockhashLifetime, createSolanaRpc, createTransactionMessage,
   getBase64EncodedWireTransaction, getSignatureFromTransaction, pipe, setTransactionMessageFeePayerSigner,
   setTransactionMessageLifetimeUsingBlockhash, signTransactionMessageWithSigners,
-  type Address, type Base64EncodedWireTransaction, type Instruction, type Signature, type TransactionSigner,
+  type Address, type Base58EncodedBytes, type Base64EncodedWireTransaction, type Instruction, type Signature, type TransactionSigner,
 } from "@solana/kit";
-import { programErrorOf, type ProgramErrorName } from "./program.js";
+import { PROGRAM_ID, programErrorOf, type ProgramErrorName } from "./program.js";
 
 export interface SignedTx {
   readonly sig: string;
@@ -39,6 +39,8 @@ export interface ChainPort {
   chainTime(signal?: AbortSignal): Promise<bigint>;
   blockHeight(signal?: AbortSignal): Promise<bigint>;
   account(a: Address, signal?: AbortSignal): Promise<Uint8Array | null>;
+  /** Every Call account of one agent (program accounts whose `agent` field is `agentPda`). */
+  agentCallAccounts(agentPda: Address, signal?: AbortSignal): Promise<Uint8Array[]>;
   sign(feePayer: TransactionSigner, ix: Instruction, signal?: AbortSignal): Promise<SignedTx>;
   /** Throws SendRefusedError on a preflight refusal; other errors are transport errors. */
   send(wire: string, signal?: AbortSignal): Promise<void>;
@@ -82,6 +84,14 @@ export class KitChain implements ChainPort {
   async account(a: Address, signal?: AbortSignal): Promise<Uint8Array | null> {
     const { value } = await this.rpc.getAccountInfo(a, { encoding: "base64", commitment: "confirmed" }).send(signal ? { abortSignal: signal } : {});
     return value ? Uint8Array.from(Buffer.from(value.data[0], "base64")) : null;
+  }
+
+  async agentCallAccounts(agentPda: Address, signal?: AbortSignal): Promise<Uint8Array[]> {
+    // The Call layout starts with the 8-byte discriminator, then `agent` (docs/HASHING.md section 10).
+    const r = await this.rpc
+      .getProgramAccounts(PROGRAM_ID, { encoding: "base64", commitment: "confirmed", filters: [{ memcmp: { offset: 8n, bytes: agentPda as string as Base58EncodedBytes, encoding: "base58" } }] })
+      .send(signal ? { abortSignal: signal } : {});
+    return r.map((a) => Uint8Array.from(Buffer.from(a.account.data[0], "base64")));
   }
 
   async sign(feePayer: TransactionSigner, ix: Instruction, signal?: AbortSignal): Promise<SignedTx> {

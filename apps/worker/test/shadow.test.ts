@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import pino from "pino";
 import { createLogger, seededRng, type ProviderRequest, type Runtime } from "@tailcall/data";
-import { LLM_BREAKER_COOLDOWN_MS, LLM_BREAKER_THRESHOLD, LLM_HEALTH_TIMEOUT_MS, LLM_TIMEOUT_MS, LlmClient, samplePools, type LlmFetch, SyntheticProvider, SyntheticStatus, type AnalystOutput, type SyntheticPool } from "@tailcall/agent";
+import { LLM_BREAKER_COOLDOWN_MS, LLM_BREAKER_THRESHOLD, LLM_HEALTH_TIMEOUT_MS, LLM_PRIMARY_HEALTH_ATTEMPTS, LLM_PRIMARY_HEALTH_TIMEOUT_MS, LLM_TIMEOUT_MS, LlmClient, samplePools, type LlmFetch, SyntheticProvider, SyntheticStatus, type AnalystOutput, type SyntheticPool } from "@tailcall/agent";
 import { harness, seedKeyStatus, type Harness } from "../../../packages/data/test/helpers.js";
 import { fakeLlm } from "../../../packages/agent/test/fakeLlm.js";
 import { buildReport, buildSpreadLedger } from "../src/report.js";
@@ -282,7 +282,9 @@ describe("shadow runner (synthetic)", () => {
     for (const v of values) expect(out, v).not.toContain(v);
     // Only allowlisted keys: ids, statuses, counts and timings.
     const allowed = new Set(["level", "time", "pid", "hostname", "app", "msg", "endpoint", "status", "fetchId", "attempts", "attempt", "credits", "kind", "retryAfterMs", "err", "sig", "calls", "llmCalls", "failedRuns",
-      "tick", "purged", "files", "cards", "llm", "resolve", "resolved", "unresolvable", "retried", "listed", "prefiltered", "analysed", "creditsThisTick", "errors"]);
+      "tick", "purged", "files", "cards", "llm", "resolve", "resolved", "unresolvable", "retried", "listed", "prefiltered", "analysed", "creditsThisTick", "errors",
+      // D79: which of our models answered a call (our own configuration, never p).
+      "rule", "model"]);
     const keysOf = (o: unknown): string[] => (o !== null && typeof o === "object" ? Object.entries(o).flatMap(([k, v]) => [k, ...keysOf(v)]) : []);
     for (const l of all) for (const k of keysOf(JSON.parse(l))) expect(allowed.has(k), `${k} in ${l.slice(0, 120)}`).toBe(true);
   });
@@ -319,12 +321,13 @@ describe("shadow runner (synthetic)", () => {
           : { verdicts: [{ rule: "LP_HOLD_1H", veto: false, reason: "ok" }, { rule: "NO_CRASH_1H", veto: false, reason: "ok" }] },
     );
     /** A provider that is down: every request hangs for its full timeout, then fails. */
-    function endpoint(down: Set<string>, sent: string[], upDelayMs = 0): LlmFetch {
+    function endpoint(down: Set<string>, sent: string[], upDelayMs = 0, primary = "down/model"): LlmFetch {
       return async (url, init) => {
         const body = JSON.parse(init.body) as { model: string; max_tokens: number };
         sent.push(body.model);
         if (down.has(body.model)) {
-          h!.clock.advance(body.max_tokens === 16 ? LLM_HEALTH_TIMEOUT_MS : LLM_TIMEOUT_MS);
+          const probe = body.model === primary ? LLM_PRIMARY_HEALTH_TIMEOUT_MS : LLM_HEALTH_TIMEOUT_MS;
+          h!.clock.advance(body.max_tokens === 16 ? probe : LLM_TIMEOUT_MS);
           throw new Error("simulated timeout");
         }
         h!.clock.advance(upDelayMs);
@@ -337,7 +340,7 @@ describe("shadow runner (synthetic)", () => {
       return new LlmClient({ baseUrl: "https://llm.invalid/v1", model, fallbacks, timeoutMs: LLM_TIMEOUT_MS }, "fake-llm-key-000000", f, h!.clock, (x) => sdb.logLlm(h!.clock.nowMs(), x));
     };
 
-    it("a down primary: tick 1 pays one 8 s probe; ticks 2 and 3 skip it without a request or a wait; after the cooldown one half-open probe", async () => {
+    it("a down primary: tick 1 pays its 20 s probe twice (one retry); ticks 2 and 3 skip it without a request or a wait; after the cooldown one half-open probe", async () => {
       const { rt, sdb } = setup(world());
       const dir = mkdtempSync(join(tmpdir(), "tailcall-state-"));
       const breakerFile = join(dir, "llm-breakers.json");
@@ -352,8 +355,9 @@ describe("shadow runner (synthetic)", () => {
       };
       try {
         const t1 = await tick();
-        expect(t1.toDown).toBe(1);
-        expect(t1.waitedMs).toBe(LLM_HEALTH_TIMEOUT_MS);
+        expect(t1.toDown).toBe(LLM_PRIMARY_HEALTH_ATTEMPTS);
+        expect(t1.waitedMs).toBe(LLM_PRIMARY_HEALTH_ATTEMPTS * LLM_PRIMARY_HEALTH_TIMEOUT_MS);
+        expect(t1.s.health?.map((x) => x.attempts)).toEqual([2, 1]);
         expect(t1.s.health?.map((x) => [x.model, x.status])).toEqual([["down/model", "failed"], ["up/model", "ok"]]);
         expect(t1.s).toMatchObject({ analysed: 1, calls: 2, errors: 0 });
         expect(h!.db.prepare(`SELECT DISTINCT model FROM shadow_calls`).all()).toEqual([{ model: "up/model" }]);
@@ -373,9 +377,9 @@ describe("shadow runner (synthetic)", () => {
 
         h!.clock.advance(openUntil - h!.clock.nowMs());
         const t4 = await tick();
-        expect(t4.toDown).toBe(1);
+        expect(t4.toDown).toBe(LLM_PRIMARY_HEALTH_ATTEMPTS);
         expect(t4.s.health?.[0]?.status).toBe("failed");
-        expect(t4.saved.find((b) => b.model === "down/model")?.open_until_ms).toBe(openUntil + LLM_HEALTH_TIMEOUT_MS + LLM_BREAKER_COOLDOWN_MS); // re-opened when the 8 s probe failed
+        expect(t4.saved.find((b) => b.model === "down/model")?.open_until_ms).toBe(openUntil + LLM_PRIMARY_HEALTH_ATTEMPTS * LLM_PRIMARY_HEALTH_TIMEOUT_MS + LLM_BREAKER_COOLDOWN_MS); // re-opened when both probe attempts failed
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }
@@ -386,10 +390,10 @@ describe("shadow runner (synthetic)", () => {
       const dir = mkdtempSync(join(tmpdir(), "tailcall-state-"));
       try {
         const sent: string[] = [];
-        const llm = freshProcess(endpoint(new Set(["a/1", "b/2"]), sent), sdb, ["a/1", "b/2"]);
+        const llm = freshProcess(endpoint(new Set(["a/1", "b/2"]), sent, 0, "a/1"), sdb, ["a/1", "b/2"]);
         const s = await shadowTick({ rt, sdb, llm, clock: h!.clock, log: quiet, mode: "once", seeded: seededRng, onceGuards: { breakerFile: join(dir, "b.json") } }, cfg);
         expect(s).toMatchObject({ listed: 0, analysed: 0, calls: 0, errors: 0, creditsThisTick: 0 });
-        expect(sent).toEqual(["a/1", "b/2"]);
+        expect(sent).toEqual(["a/1", "a/1", "b/2"]);
         expect(h!.db.prepare(`SELECT reason FROM abstentions WHERE stage = 'llm'`).all()).toEqual([{ reason: "no model passed the health probe" }]);
       } finally {
         rmSync(dir, { recursive: true, force: true });
@@ -449,6 +453,10 @@ describe("shadow runner (synthetic)", () => {
       const s0 = r.sections[0]!;
       expect(s0.source).toBe("shadow");
       expect(s0.base_rates.find((b) => b.rule === "LP_HOLD_1H")).toMatchObject({ resolved: 1, yes: 1, base_rate_yes: 1, void_rate: 0, wilson95: { lo: 0.2065, hi: 1 } });
+      // Calls per model (D79): every call in this test came from the one fake model.
+      expect(s0.calls_per_model.map((m) => [m.rule, m.calls, m.resolved])).toEqual(expect.arrayContaining([["LP_HOLD_1H", 1, 1], ["NO_CRASH_1H", 1, 1]]));
+      expect(new Set(s0.calls_per_model.map((m) => m.model)).size).toBe(1);
+      expect(dataReportMarkdown(r)).toContain("### 3. Calls per model");
       expect(s0.calibration.find((c) => c.rule === "LP_HOLD_1H")?.buckets).toEqual([{ bucket: "8000-8999", n: 1, yes: 1, mean_raw_p_bps: 8000, observed_yes: 1, wilson95: { lo: 0.2065, hi: 1 } }]);
       // Grid outcomes: LP removed USD 100 (< every cap: YES at all); NO_CRASH low at 24% of P0 (NO at every floor).
       expect(h!.db.prepare(`SELECT rule_id, grid_outcomes FROM shadow_calls WHERE status = 'RESOLVED' ORDER BY rule_id`).all()).toEqual([

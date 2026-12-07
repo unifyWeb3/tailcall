@@ -134,18 +134,20 @@ describe("purge over every store (README: the probe store is under the same purg
       expect(storeDirs(t.dir).map((s) => s.name)).toEqual(["data", "data/probe"]);
       seed(join(t.dir, "live"));
       expect(storeDirs(t.dir).map((s) => s.name)).toEqual(["data", "data/probe", "data/live"]);
+      seed(join(t.dir, "rehearsal"));
+      expect(storeDirs(t.dir).map((s) => s.name)).toEqual(["data", "data/probe", "data/live", "data/rehearsal"]);
       clock.advance(25 * H);
-      for (const dir of [t.dir, join(t.dir, "probe"), join(t.dir, "live")]) {
+      for (const dir of [t.dir, join(t.dir, "probe"), join(t.dir, "live"), join(t.dir, "rehearsal")]) {
         const rt = openRuntime({ ...cfg, dataDir: dir }, log, { clock });
         put(rt.store, clock, enc({ store: dir, n: "fresh" }));
         rt.close();
       }
       const r = purgeStores(cfg, log, false, clock);
-      expect(r.map((x) => [x.store, x.files_deleted, x.rows_marked_purged])).toEqual([["data", 1, 1], ["data/probe", 1, 1], ["data/live", 1, 1]]);
+      expect(r.map((x) => [x.store, x.files_deleted, x.rows_marked_purged])).toEqual([["data", 1, 1], ["data/probe", 1, 1], ["data/live", 1, 1], ["data/rehearsal", 1, 1]]);
       expect(readdirSync(join(t.dir, "evidence"))).toHaveLength(1);
       expect(readdirSync(join(t.dir, "probe", "evidence"))).toHaveLength(1);
       const all = purgeStores(cfg, log, true, clock);
-      expect(all.map((x) => [x.store, x.mode, x.files_deleted])).toEqual([["data", "all", 1], ["data/probe", "all", 1], ["data/live", "all", 1]]);
+      expect(all.map((x) => [x.store, x.mode, x.files_deleted])).toEqual([["data", "all", 1], ["data/probe", "all", 1], ["data/live", "all", 1], ["data/rehearsal", "all", 1]]);
       expect(readdirSync(join(t.dir, "probe", "evidence"))).toHaveLength(0);
     } finally {
       t.cleanup();

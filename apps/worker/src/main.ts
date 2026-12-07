@@ -38,7 +38,7 @@ async function main(): Promise<number> {
       console.error("give exactly one of --once or --daemon");
       return 2;
     }
-    return runLive({ root, env, once, intEnv });
+    return runLive({ root, env, once, rehearsal: args.has("--rehearsal"), intEnv });
   }
   // Probe mode (D67) keeps its own database, evidence cache, heartbeat and clock in data/probe/,
   // so it never mixes with the full-pipeline shadow.

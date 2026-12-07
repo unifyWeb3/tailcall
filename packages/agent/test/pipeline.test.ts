@@ -88,6 +88,9 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
       expect(c.horizonTs - c.t0).toBe(3600);
     }
     expect(r.card.narrative?.claims).toHaveLength(3);
+    // D80: both calls seal the template ids of the three verified claims (reserve_usd 1,
+    // gt_score 22, mint_authority 25), sorted.
+    for (const c of r.calls) expect(c.claimIds).toEqual([1, 22, 25]);
     expect(r.card.attribution.map((a) => a.text)).toContain("Powered by CoinGecko");
     // Base (3) + one extra; the model answered instantly, so no refresh: every request is on the allowlist.
     expect(r.refreshed).toBe(false);
