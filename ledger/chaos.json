@@ -1,0 +1,40 @@
+{
+  "cells": {
+    "once after_store": [
+      10,
+      10
+    ],
+    "once after_sign": [
+      10,
+      10
+    ],
+    "once after_send": [
+      10,
+      10
+    ],
+    "once after_confirm": [
+      10,
+      10
+    ],
+    "daemon after_store": [
+      10,
+      10
+    ],
+    "daemon after_sign": [
+      10,
+      10
+    ],
+    "daemon after_send": [
+      10,
+      10
+    ],
+    "daemon after_confirm": [
+      10,
+      10
+    ]
+  },
+  "program_sha256": "ec5f95105b7586f93b880a739362cfd71d1e7f2a85ed0cf94f0a9a446deb1757",
+  "runs": [
+    "2026-12-06T20:41:31Z to 21:01:11Z, scripts/chaos.sh 10 on commit 0f6ae52, local validator"
+  ]
+}

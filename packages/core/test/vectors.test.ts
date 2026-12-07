@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   brierE8,
   claimIdsOf,
+  parseCallBytes,
   cacheName,
   canonicalCallBytes,
   canonicalize,
@@ -83,6 +84,12 @@ describe("docs/HASHING.md vectors", () => {
     expect(toHex(commitment(agent, callId, call, salt))).toBe(c["commitment_hex"]);
     // D80: the vector's claim ids are the registry's ids of its named features.
     expect(claimIdsOf(c["claim_features"] as string[])).toEqual(c["claim_ids"]);
+    // parseCallBytes is the strict inverse: the vector's bytes parse back to the same call.
+    const parsed = parseCallBytes(fromHex(c["canonical_call_bytes_hex"] as string));
+    expect({ ...parsed, pool: toHex(parsed.pool), modelIdHash: toHex(parsed.modelIdHash) }).toEqual({ ...call, pool: toHex(call.pool), modelIdHash: toHex(call.modelIdHash) });
+    const padded = fromHex(c["canonical_call_bytes_hex"] as string);
+    padded[98] = 7;
+    expect(() => parseCallBytes(padded)).toThrow("not canonical");
   });
 
   it("brier fixed point", () => {

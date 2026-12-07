@@ -26,7 +26,9 @@
     "probe:report": "tsx apps/worker/src/main.ts report --probe",
     "data:report": "tsx apps/worker/src/main.ts data-report",
     "chain:smoke": "tsx packages/chain/src/cli/smoke.ts",
-    "verify": "tsx packages/chain/src/cli/verify.ts"
+    "verify": "tsx packages/chain/src/cli/verify.ts",
+    "results": "tsx packages/chain/src/cli/results.ts",
+    "recheck": "tsx apps/worker/src/cli/recheck.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

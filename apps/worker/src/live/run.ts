@@ -9,8 +9,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createKeyPairSignerFromBytes, type KeyPairSigner } from "@solana/kit";
-import { KitChain, PROGRAM_ID, programDataAddressOf, upgradeAuthorityOf, type ChainPort } from "@tailcall/chain";
-import { chooseT0, ConfigError, RULE_SPECS, RULES, sha256, utf8 } from "@tailcall/core";
+import { KitChain, PROGRAM_ID, programDataAddressOf, readAgentState, readChaos, readLedgerRecords, resultsFor, upgradeAuthorityOf, type ChainPort } from "@tailcall/chain";
+import { chooseT0, ConfigError, EVALUATION_CUTOFF_TS, RULE_SPECS, RULES, sha256, utf8 } from "@tailcall/core";
 import { createLogger, loadDataConfig, openRuntime, realClock, seededRng, type Env } from "@tailcall/data";
 import { calibrationKFrom, ensembleRunsFrom, LlmClient, parseLlmConfig, RULE_NAMES, type CallDecision, type JsonMode } from "@tailcall/agent";
 import type { Logger } from "pino";
@@ -214,8 +214,8 @@ export async function runLive(o: LiveOptions): Promise<number> {
           live: {
             hasOpen: (pool, ruleId) => engine.hasOpen(pool, ruleId),
             b1Bps: (ruleId) => b1[ruleId] ?? 5000,
-            admit: async (pool: string, dex: string | null, call: CallDecision, signal?: AbortSignal) => {
-              await engine.admit({ pool, dex, ruleId: call.ruleId, pBps: call.pBps, t0: call.t0, horizonTs: call.horizonTs, decidedAtMs: call.decidedAtMs, modelIdHash: call.modelIdHash, gateBits: call.gates.passed, claimIds: call.claimIds, source: "pipeline", model: call.model, rawPBps: call.rawPBps, b1Bps: call.b1Bps, calibrationKE4: call.calibrationKE4 }, signal);
+            admit: async (pool: string, dex: string | null, call: CallDecision, grounding: { firstPass: boolean | null; final: boolean | null }, signal?: AbortSignal) => {
+              await engine.admit({ pool, dex, ruleId: call.ruleId, pBps: call.pBps, t0: call.t0, horizonTs: call.horizonTs, decidedAtMs: call.decidedAtMs, modelIdHash: call.modelIdHash, gateBits: call.gates.passed, claimIds: call.claimIds, source: "pipeline", firstPassGrounded: grounding.firstPass, cardGrounded: grounding.final, model: call.model, rawPBps: call.rawPBps, b1Bps: call.b1Bps, calibrationKE4: call.calibrationKE4 }, signal);
             },
           },
         },
@@ -224,11 +224,29 @@ export async function runLive(o: LiveOptions): Promise<number> {
       );
     };
 
+    // results.json and results.sha256 next to the call records (M5; D83): recomputed from chain
+    // state after every tick, so `pnpm verify` can check them. A failure here is logged; it never
+    // blocks the state commit.
+    const ledgerRoot = join(stateDir, "ledger");
+    const writeResults = async (): Promise<void> => {
+      try {
+        const st = await readAgentState(chain, agent.address, stop.signal);
+        const r = resultsFor(st, readLedgerRecords(ledgerRoot), readChaos(ledgerRoot), Math.min(st.chainTime, EVALUATION_CUTOFF_TS));
+        mkdirSync(ledgerRoot, { recursive: true });
+        writeFileSync(join(ledgerRoot, "results.json"), r.json);
+        writeFileSync(join(ledgerRoot, "results.sha256"), `${r.sha256}  results.json\n`);
+        log.info({ sha256: r.sha256 }, "results written");
+      } catch (e) {
+        log.error({ err: e instanceof Error ? e.message : String(e) }, "results not written");
+      }
+    };
+
     if (o.once) {
       await engine.reconcile(stop.signal);
       await engine.advance(stop.signal);
       const t = await tick();
       await engine.advance(stop.signal);
+      await writeResults();
       const states: Record<string, number> = {};
       for (const r of engine.all()) states[r.state] = (states[r.state] ?? 0) + 1;
       const summary = { tick: t, engine: engine.stats, records: states, open: engine.open().map((r) => ({ state: r.state, rule: r.ruleId, horizon_ts: r.horizonTs })) };
@@ -253,6 +271,7 @@ export async function runLive(o: LiveOptions): Promise<number> {
         if (realClock.nowMs() >= nextTick) {
           const t = await tick();
           log.info({ tick: t, engine: engine.stats }, "live tick done");
+          await writeResults();
           nextTick = realClock.nowMs() + tickSecs * 1000;
         }
         await realClock.sleep(DRAIN_EVERY_MS, stop.signal).catch(() => undefined);

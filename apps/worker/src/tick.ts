@@ -52,7 +52,8 @@ export interface TickDeps {
     hasOpen(pool: string, ruleId: number): boolean;
     /** B1 from the chain (D81), replacing the scratch table's. */
     b1Bps(ruleId: number): number;
-    admit(pool: string, dex: string | null, call: CallDecision, signal?: AbortSignal): Promise<void>;
+    /** grounding: the card's first-pass and final grounding (C2), kept with the call (D83). */
+    admit(pool: string, dex: string | null, call: CallDecision, grounding: { firstPass: boolean | null; final: boolean | null }, signal?: AbortSignal): Promise<void>;
   };
 }
 
@@ -187,7 +188,7 @@ export async function shadowTick(d: TickDeps, cfg: TickConfig, signal?: AbortSig
         // Per-rule filter counts (aggregates only): grounding-failure and skeptic-veto rates (D75).
         for (const t of r.ruleTally ?? []) sdb.countRule(tick, now(), t.rule, t.outcome, t.skepticReviewed);
         for (const call of r.calls) {
-          if (d.live) await d.live.admit(c.pool, c.dex, call, signal);
+          if (d.live) await d.live.admit(c.pool, c.dex, call, { firstPass: r.firstPassGrounded, final: r.card.grounding.final }, signal);
           if (sdb.insertCall({ pool: c.pool, dex: c.dex, ruleId: call.ruleId, decidedAt: Math.floor(call.decidedAtMs / 1000), t0: call.t0, horizonTs: call.horizonTs, pBps: call.pBps, pRuns: call.pRuns, spreadBps: call.spreadBps, gateBits: call.gates.passed, cardId, source: d.live ? "live" : cfg.probe ? "probe" : "shadow", model: call.model, modelIdHash: call.modelIdHash, rawPBps: call.rawPBps, b1Bps: call.b1Bps })) calls++;
         }
         // Failed analyst runs: counted here and kept in llm_log (purged at 24 h); never on the card.

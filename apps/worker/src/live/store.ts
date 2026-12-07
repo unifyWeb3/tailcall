@@ -51,6 +51,9 @@ export interface LiveRecord {
   readonly rawPBps?: number;
   readonly b1Bps?: number;
   readonly calibrationKE4?: number;
+  /** C2 (D83): the card's first-pass grounding and its final grounding when the call was sealed. */
+  readonly firstPassGrounded?: boolean | null;
+  readonly cardGrounded?: boolean | null;
   state: CallState;
   reason?: string;
   outcome?: boolean;

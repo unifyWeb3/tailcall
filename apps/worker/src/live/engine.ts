@@ -63,6 +63,8 @@ export interface Admission {
   readonly rawPBps?: number;
   readonly b1Bps?: number;
   readonly calibrationKE4?: number;
+  readonly firstPassGrounded?: boolean | null;
+  readonly cardGrounded?: boolean | null;
 }
 
 export interface EngineDeps {
@@ -221,6 +223,8 @@ export class LiveEngine {
       ...(a.rawPBps !== undefined ? { rawPBps: a.rawPBps } : {}),
       ...(a.b1Bps !== undefined ? { b1Bps: a.b1Bps } : {}),
       ...(a.calibrationKE4 !== undefined ? { calibrationKE4: a.calibrationKE4 } : {}),
+      ...(a.firstPassGrounded !== undefined ? { firstPassGrounded: a.firstPassGrounded } : {}),
+      ...(a.cardGrounded !== undefined ? { cardGrounded: a.cardGrounded } : {}),
       state: "DRAFT",
       resolveAttempts: 0,
       resolveNextAtMs: 0,
@@ -547,6 +551,8 @@ export class LiveEngine {
       raw_p_bps: r.rawPBps ?? null,
       b1_bps: r.b1Bps ?? null,
       calibration_k_e4: r.calibrationKE4 ?? null,
+      first_pass_grounded: r.firstPassGrounded ?? null,
+      card_grounded: r.cardGrounded ?? null,
       commitment: r.commitment,
       canonical_call_bytes: r.callBytes,
       salt: toHex(deriveSalt(this.d.saltKey, BigInt(r.callId))),

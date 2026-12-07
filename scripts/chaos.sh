@@ -36,7 +36,8 @@ solana program dump "$PROGRAM_ID" "$OUT/deployed.so" --url "$RPC" >/dev/null
 TESTED="$(sha256sum target/deploy/tailcall.so | cut -d' ' -f1)"
 DEPLOYED="$(sha256sum "$OUT/deployed.so" | cut -d' ' -f1)"
 [ "$TESTED" = "$DEPLOYED" ] || { echo "chaos.sh: deployed program $DEPLOYED differs from the tested build $TESTED" >&2; exit 2; }
-echo "chaos.sh: $(date -u +%FT%TZ) rpc $RPC; program sha256 $DEPLOYED (equals target/deploy/tailcall.so); $TRIALS trials per failpoint per mode; output $OUT"
+STARTED="$(date -u +%FT%TZ)"
+echo "chaos.sh: $STARTED rpc $RPC; program sha256 $DEPLOYED (equals target/deploy/tailcall.so); $TRIALS trials per failpoint per mode; output $OUT"
 
 worker() { node --import tsx apps/worker/src/main.ts --live "$@"; }
 trial_tool() { node --import tsx apps/worker/src/cli/chaos-trial.ts "$@"; }
@@ -104,4 +105,12 @@ const t = {};
 for (const r of rows) { const k = r.mode + " " + r.failpoint; t[k] ??= [0, 0]; t[k][0] += r.ok ? 1 : 0; t[k][1]++; }
 for (const [k, [p, n]] of Object.entries(t)) console.log(k.padEnd(22), `${p}/${n}`);
 ' "$OUT/results.jsonl" | tee "$OUT/summary.txt"
+# The C3 summary in the format results.json reads (copy it to ledger/chaos.json to publish it).
+node -e '
+const [file, sha, started, ended, rev] = process.argv.slice(1);
+const rows = require("fs").readFileSync(file, "utf8").trim().split("\n").map(JSON.parse);
+const cells = {};
+for (const r of rows) { const k = r.mode + " " + r.failpoint; cells[k] ??= [0, 0]; cells[k][0] += r.ok ? 1 : 0; cells[k][1]++; }
+console.log(JSON.stringify({ cells, program_sha256: sha, runs: [`${started} to ${ended}, scripts/chaos.sh on commit ${rev}, local validator`] }, null, 2));
+' "$OUT/results.jsonl" "$DEPLOYED" "$STARTED" "$(date -u +%FT%TZ)" "$(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo '+dirty')" > "$OUT/chaos.json"
 [ "$fail" -eq 0 ]

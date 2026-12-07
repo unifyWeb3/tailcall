@@ -9,6 +9,7 @@
 #   README.md, .gitignore, llm-breakers.json        (breaker state, no secrets; D69)
 #   live/<hmac>.call.enc                             (AES-256-GCM sealed-call records; D78)
 #   ledger/calls/<call_id>.json                      (our own revealed call records)
+#   ledger/results.json, ledger/results.sha256       (scores recomputed from chain state; M5)
 # Refuses main and master. Pushes with the remote already configured in the checkout; the
 # workflow passes its token only in this step's environment.
 set -euo pipefail
@@ -18,7 +19,7 @@ case "$BRANCH" in main|master) echo "tick-state-commit: refusing to commit state
 cd "$STATE"
 current="$(git rev-parse --abbrev-ref HEAD)"
 [ "$current" = "$BRANCH" ] || { echo "tick-state-commit: checkout is on $current, expected $BRANCH" >&2; exit 2; }
-bad="$(git ls-files --others --modified --exclude-standard | grep -Ev '^(README\.md|\.gitignore|llm-breakers\.json|live/[0-9a-f]{64}\.call\.enc|ledger/calls/[0-9]{1,20}\.json)$' || true)"
+bad="$(git ls-files --others --modified --exclude-standard | grep -Ev '^(README\.md|\.gitignore|llm-breakers\.json|live/[0-9a-f]{64}\.call\.enc|ledger/calls/[0-9]{1,20}\.json|ledger/results\.json|ledger/results\.sha256)$' || true)"
 if [ -n "$bad" ]; then
   echo "tick-state-commit: refusing files outside the allowlist:" >&2
   echo "$bad" | sed 's/^/  /' >&2

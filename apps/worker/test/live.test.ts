@@ -12,6 +12,7 @@ import { deriveSubKeys, sha256, toHex, utf8 } from "@tailcall/core";
 import type { Clock } from "@tailcall/data";
 import { InvariantError, LiveEngine, syntheticPool, type ResolveAttempt } from "../src/live/engine.js";
 import { failpointFrom, FAILPOINTS, type Failpoint } from "../src/live/failpoint.js";
+import { checkRecords, readAgentState, readLedgerRecords, resultsFor } from "@tailcall/chain";
 import { checkCluster, DEMO_AGENT, DEVNET_GENESIS, isLocalRpc, loadSigner, PRODUCTION_AGENT, rehearsalRefusal, runLive } from "../src/live/run.js";
 import { LiveStore, type LiveRecord } from "../src/live/store.js";
 
@@ -20,7 +21,7 @@ const IX = { init: disc("global", "init_agent"), commit: disc("global", "commit_
 const enc = getAddressEncoder();
 const dec = getAddressDecoder();
 
-interface FakeCall { agent: Address; callId: bigint; commitment: Uint8Array; ruleId: number; t0: bigint; horizonTs: bigint; committedTs: bigint; status: 0 | 1 | 2 | 3; pBps: number; outcome: boolean | null; reason: number }
+interface FakeCall { agent: Address; callId: bigint; commitment: Uint8Array; ruleId: number; t0: bigint; horizonTs: bigint; committedTs: bigint; status: 0 | 1 | 2 | 3; pBps: number; outcome: boolean | null; reason: number; revealedTs: bigint; finalTs: bigint }
 
 class Bytes {
   parts: number[] = [];
@@ -39,6 +40,7 @@ class FakeChain implements ChainPort {
   events: string[] = [];
   private seq = 0;
   dropSends = false;
+  agents = new Map<string, { authority: Address; resolver: Address; committed: number }>();
 
   async genesisHash(): Promise<string> { return "fake"; }
   async chainTime(): Promise<bigint> { return this.time; }
@@ -87,30 +89,37 @@ class FakeChain implements ChainPort {
   private apply(hex: string, acc: Address[]): void {
     const d = Buffer.from(hex, "hex");
     const kind = hex.slice(0, 16);
-    if (kind === IX.init) { this.accounts.set(acc[1] as string, this.encodeAgent(acc[0] as Address, dec.decode(d.subarray(d.length - 32)))); return; }
+    if (kind === IX.init) {
+      const meta = { authority: acc[0] as Address, resolver: dec.decode(d.subarray(d.length - 32)), committed: 0 };
+      this.agents.set(acc[1] as string, meta);
+      this.accounts.set(acc[1] as string, this.encodeAgent(meta.authority, meta.resolver, 0));
+      return;
+    }
     const callAddr = acc[2] as string;
     if (kind === IX.commit) {
       const horizonTs = d.readBigInt64LE(8 + 8 + 32 + 32 + 2 + 1);
-      this.calls.set(callAddr, { agent: acc[1] as Address, callId: d.readBigUInt64LE(8), commitment: Uint8Array.from(d.subarray(16, 48)), ruleId: d[8 + 8 + 32 + 32 + 2] as number, t0: horizonTs - 3600n, horizonTs, committedTs: this.time, status: 0, pBps: 0, outcome: null, reason: 0 });
+      this.calls.set(callAddr, { agent: acc[1] as Address, callId: d.readBigUInt64LE(8), commitment: Uint8Array.from(d.subarray(16, 48)), ruleId: d[8 + 8 + 32 + 32 + 2] as number, t0: horizonTs - 3600n, horizonTs, committedTs: this.time, status: 0, pBps: 0, outcome: null, reason: 0, revealedTs: 0n, finalTs: 0n });
+      const meta = this.agents.get(acc[1] as string);
+      if (meta) { meta.committed++; this.accounts.set(acc[1] as string, this.encodeAgent(meta.authority, meta.resolver, meta.committed)); }
       this.events.push(`commit:${callAddr}`);
       return;
     }
     const c = this.calls.get(callAddr) as FakeCall;
-    if (kind === IX.reveal) { const len = d.readUInt32LE(16); c.status = 1; c.pBps = d.readUInt16LE(20 + len + 32); this.events.push(`reveal:${callAddr}`); }
-    if (kind === IX.resolve) { c.status = 2; c.outcome = d[16] === 1; this.events.push(`resolve:${callAddr}`); }
-    if (kind === IX.mark) { c.status = 3; c.reason = d[16] as number; this.events.push(`unresolvable:${callAddr}`); }
+    if (kind === IX.reveal) { const len = d.readUInt32LE(16); c.status = 1; c.revealedTs = this.time; c.pBps = d.readUInt16LE(20 + len + 32); this.events.push(`reveal:${callAddr}`); }
+    if (kind === IX.resolve) { c.status = 2; c.finalTs = this.time; c.outcome = d[16] === 1; this.events.push(`resolve:${callAddr}`); }
+    if (kind === IX.mark) { c.status = 3; c.finalTs = this.time; c.reason = d[16] as number; this.events.push(`unresolvable:${callAddr}`); }
   }
 
   encodeCall(c: FakeCall): Uint8Array {
     const b = new Bytes().raw(Buffer.from(disc("account", "Call"), "hex")).raw(new Uint8Array(enc.encode(c.agent))).n(c.callId, 8).raw(c.commitment).raw(new Uint8Array(32)).n(0n, 2).n(BigInt(c.ruleId), 1)
       .n(c.t0, 8).n(c.horizonTs, 8).n(c.committedTs, 8).n(7n, 8).n(BigInt(c.status), 1).n(BigInt(c.pBps), 2);
     if (c.outcome === null) b.n(0n, 1); else b.n(1n, 1).n(c.outcome ? 1n : 0n, 1);
-    return b.raw(new Uint8Array(32)).n(BigInt(c.reason), 1).n(0n, 8).n(0n, 8).done();
+    return b.raw(new Uint8Array(32)).n(BigInt(c.reason), 1).n(c.revealedTs, 8).n(c.finalTs, 8).done();
   }
 
-  encodeAgent(authority: Address, resolver: Address): Uint8Array {
+  encodeAgent(authority: Address, resolver: Address, committed: number): Uint8Array {
     const name = utf8("t");
-    return new Bytes().raw(Buffer.from(disc("account", "Agent"), "hex")).raw(new Uint8Array(enc.encode(authority))).raw(new Uint8Array(enc.encode(resolver))).n(BigInt(name.length), 4).raw(name).n(0n, 8 * 4 + 16 + 8 + 8).done();
+    return new Bytes().raw(Buffer.from(disc("account", "Agent"), "hex")).raw(new Uint8Array(enc.encode(authority))).raw(new Uint8Array(enc.encode(resolver))).n(BigInt(name.length), 4).raw(name).n(BigInt(committed), 8).n(0n, 8 * 3 + 16 + 8 + 8).done();
   }
 }
 
@@ -133,7 +142,7 @@ async function engine(r: Rig, crashAt?: Failpoint, crashOnHit = 1): Promise<Live
     chain: r.chain, store: r.store, agent: r.agent, resolver: r.resolver, saltKey: subKeys.salt, clock, log,
     failpoint: (f) => { if (f === crashAt && ++hits === crashOnHit) throw new Crash(f); },
     resolve: async () => r.resolveWith,
-    ledgerDir: join(r.dir, "ledger"),
+    ledgerDir: join(r.dir, "ledger", "calls"),
   });
   await e.ensureAgent("t");
   return e;
@@ -185,7 +194,7 @@ describe("live engine: outbox, reconciler, failpoints (section 9, D78)", () => {
     // D80: the claim template ids are sealed in bytes 90-98 (count, then ids, zero-padded).
     expect(rec.callBytes.slice(180)).toBe("030119290000000000");
     expect(chainCall.outcome).toBe(true);
-    const ledger = JSON.parse(readFileSync(join(r.dir, "ledger", `${rec.callId}.json`), "utf8")) as { status: string; outcome: boolean; salt: string };
+    const ledger = JSON.parse(readFileSync(join(r.dir, "ledger", "calls", `${rec.callId}.json`), "utf8")) as { status: string; outcome: boolean; salt: string };
     expect(ledger).toMatchObject({ status: "Resolved", outcome: true });
     expect(ledger.salt).toHaveLength(64);
   });
@@ -199,6 +208,32 @@ describe("live engine: outbox, reconciler, failpoints (section 9, D78)", () => {
       });
     }
   }
+
+  it("verify checks (M5): records match the chain, results.json recomputes, tampering is caught", async () => {
+    const r = await rig();
+    const rec = await lifecycle(r);
+    expect(rec.state).toBe("RESOLVED");
+    const root = join(r.dir, "ledger");
+    const state = await readAgentState(r.chain, r.agent.address);
+    const records = readLedgerRecords(root);
+    expect(records).toHaveLength(1);
+    expect(checkRecords(state, r.agent.address, records).failures).toEqual([]);
+    expect(state.callsCommitted).toBe(1);
+    const asOf = Number(r.chain.time);
+    const a = resultsFor(state, records, null, asOf);
+    expect(resultsFor(await readAgentState(r.chain, r.agent.address), readLedgerRecords(root), null, asOf)).toEqual(a);
+    const res = JSON.parse(a.json) as { calls: { category: string; p_bps: number; outcome: number }[]; counts: Record<string, number> };
+    expect(res.calls).toMatchObject([{ category: "resolved", p_bps: 6100, outcome: 1 }]);
+    expect(res.counts).toMatchObject({ calls_committed: 1, call_accounts: 1, ledger_records: 1 });
+    // A call seen before it resolved scores nothing yet: as_of before final_ts.
+    expect((JSON.parse(resultsFor(state, records, null, rec.horizonTs).json) as { calls: { category: string }[] }).calls[0]?.category).toBe("pending");
+    // Tampering: another salt, another p, a missing record.
+    const bad = records.map((x) => ({ ...x, salt: "00".repeat(32) }));
+    expect(checkRecords(state, r.agent.address, bad).failures.join()).toContain("commitment recomputed");
+    const lie = records.map((x) => ({ ...x, p_bps: 9000 }));
+    expect(checkRecords(state, r.agent.address, lie).failures.join()).toContain("record p differs");
+    expect(checkRecords(state, r.agent.address, []).failures.join()).toContain("missing from the ledger");
+  });
 
   it("B1 for live calibration comes from the agent's resolved calls on chain (D81); 5000 when none", async () => {
     const r = await rig();

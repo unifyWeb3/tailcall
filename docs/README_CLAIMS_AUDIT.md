@@ -24,7 +24,9 @@ Draft 2026-12-06 (commit after `9fae43e`). "Code" means the claim holds by const
 | `ledger/shadow-spread.json` fields; no pool or token | apps/worker/src/report.ts `buildSpreadLedger` | apps/worker/test/shadow.test.ts (D70 raw p and B1 test) | ok |
 | Devnet: commitment over our own bytes; evidence-hash fields zero | packages/core/src/evidence.ts, packages/core/src/config.ts | packages/core/test/core.test.ts "writes zeros unless publishing is enabled" | ok (program itself is M3) |
 | Paid API returns our own fields only; never proxies | packages/core/src/paidApi.ts | packages/core/test/terms.test.ts | ok (API is M6) |
-| `pnpm recheck` (planned; not in the README until built, ruling 2026-12-06) | not built | none | planned |
+| `pnpm recheck`: one outcome re-derived with the user's key, nothing kept; `SKIPPED (no key)` exit 3 | apps/worker/src/cli/recheck.ts (resolver shared with the worker) | manual runs on devnet rehearsal calls (docs/PROGRESS.md M5); the resolution rules: packages/core/test resolve tests | ok (no automated test of the CLI itself) |
+| `pnpm verify`: records against Call accounts, recomputed commitments, counters, results.json byte for byte | packages/chain/src/ledgerCheck.ts, packages/chain/src/cli/verify.ts | apps/worker/test/live.test.ts "verify checks (M5)…" | ok |
+| results.json: BSS vs B1, seeded bootstrap, `w`, `bss_shrunk` | packages/core/src/results.ts | packages/core/test/results.test.ts (hand-computed example) | ok |
 | Lineage: gates, skeptic, verifier | packages/agent/src/gates.ts, pipeline.ts, verifier.ts | pipeline.test.ts, verifier.test.ts | ok |
 | Lineage: sender-bound commitments, checked on chain by `programs/tailcall`, on devnet as `3E23…cKB` | programs/tailcall/src/lib.rs `reveal_call`, packages/core/src/commitment.ts | programs/tailcall/tests/program.rs "copy_attack…", "hashing_matches_the_published_vectors"; packages/chain/test/program.test.ts; packages/core/test/vectors.test.ts | ok; deployed 2026-12-06, bytes equal the tested build (docs/PROGRESS.md M3) |
 | Lineage: claim ledger, addenda, decision log | docs/CLAIM_LEDGER.md, addenda, docs/DECISIONS.md | n/a (documents) | ok |

@@ -18,3 +18,4 @@ export * from "./paidApi.js";
 export * from "./attributionCheck.js";
 export * from "./callState.js";
 export * from "./claims.js";
+export * from "./results.js";

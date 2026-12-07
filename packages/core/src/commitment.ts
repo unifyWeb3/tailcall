@@ -117,3 +117,31 @@ export function deriveCallId(agent: Uint8Array, pool: Uint8Array, ruleId: RuleId
 export function commitment(agent: Uint8Array, callId: bigint, call: SealedCall, salt: Uint8Array): Uint8Array {
   return sha256(utf8(DOMAIN.commit), bytes32(agent, "agent"), u64le(callId), canonicalCallBytes(call), bytes32(salt, "salt"));
 }
+
+/**
+ * Inverse of canonicalCallBytes. Strict: the bytes must re-encode to themselves (version, layout,
+ * rule registry, zero padding), so a call can only be read one way.
+ */
+export function parseCallBytes(b: Uint8Array): SealedCall {
+  if (b.length !== CALL_BYTES_LEN) throw new CommitmentError(`call bytes must be ${CALL_BYTES_LEN} bytes, got ${b.length}`);
+  if (b[0] !== CALL_BYTES_VERSION) throw new CommitmentError(`unknown call bytes version ${String(b[0])}`);
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const ruleId = b[1] as number;
+  if (!isRuleId(ruleId)) throw new CommitmentError(`unknown rule id ${ruleId}`);
+  const count = b[90] as number;
+  if (count > MAX_CLAIMS) throw new CommitmentError(`claim count ${count} above ${MAX_CLAIMS}`);
+  const c: SealedCall = {
+    ruleId,
+    pool: b.slice(2, 34),
+    t0: dv.getBigInt64(34, true),
+    horizonTs: dv.getBigInt64(42, true),
+    pBps: dv.getUint16(50, true),
+    thresholdParam: dv.getUint32(52, true),
+    modelIdHash: b.slice(56, 88),
+    gateBits: dv.getUint16(88, true),
+    claimIds: [...b.slice(91, 91 + count)],
+  };
+  const again = canonicalCallBytes(c);
+  if (!again.every((x, i) => x === b[i])) throw new CommitmentError("call bytes are not canonical");
+  return c;
+}

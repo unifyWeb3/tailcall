@@ -67,6 +67,24 @@ is committed to git.
 
 Until the team rules, the stricter reading applies.
 
+## Check it yourself
+
+No key and no funds are needed for the first two.
+
+- `pnpm verify [--ledger <dir>] [--agent <authority>]` reads the program's upgrade authority, then
+  checks every call record in `<dir>/calls` against its Call account on devnet. It derives the call
+  id again, recomputes the commitment from the revealed call bytes and salt, and compares p, the
+  rule, the window, `committed_ts ≤ t0`, the status and the outcome. It checks that
+  `calls_committed` equals the number of Call accounts. Last, it recomputes `results.json` at that
+  file's own `as_of` and compares it byte for byte, along with `results.sha256`.
+- `pnpm results` writes `results.json` from chain state: Brier scores against the B0 and B1
+  baselines, BSS with a seeded bootstrap interval, `w = n / (n + 20)` and `bss_shrunk` beside it,
+  and the claim statuses.
+- `pnpm recheck <call_id>` re-derives one outcome with your own Coingecko key and compares it with
+  the on-chain outcome. It keeps no payload: a temporary directory under a throwaway key, deleted
+  on exit. Without a key it prints `SKIPPED (no key)` and exits 3. `--keyless` covers
+  `NO_CRASH_1H` only.
+
 ## Lineage
 
 Draft, 2026-12-05. Tailcall was started on 2026-12-04 in a new repository. No file or code was
@@ -79,7 +97,7 @@ the CoinGecko API. Each pattern we took, and where it lives here:
 | [scrutineer](https://github.com/winsznx/scrutineer) (Python LLM benchmark) | A claim ledger committed before any data, with falsifiers and dated status lines. Honest "failed" results. A decision log. A one-command check that recomputes the results | docs/CLAIM_LEDGER.md and its dated addenda, "not evaluable" results kept rather than dropped, docs/DECISIONS.md. A `verify` command comes later |
 | [lend402](https://github.com/winsznx/lend402) (Stacks, x402) | A compliance matrix for an x402 seller, a replay guard for settled payments, a spend cap on the paying agent, and a check of the payment's network and asset | Planned for the paid API (M6). Not built yet |
 | Precall (our Solana entry in another hackathon; separate repository, program and keys; no shared code) | Publishing only through gates, and a skeptic step. "Agents that learn from misses" was not adopted | The gates (packages/agent/src/gates.ts), a skeptic step that can veto each rule, and a deterministic verifier of every claim and number |
-| Hindsight (reference project) | Hindsight: a Sui prediction market built for the Tatum x Walrus Total Recall hackathon (Track 01). Tailcall adapts one idea from it: a credibility weight n/(n+20) that shrinks a Brier skill score toward zero when the sample is small. The weight is defined in docs/CLAIM_LEDGER.md. No code was copied. | The weight `w = n / (n + 20)` and the Brier skill score against B1 are defined in docs/CLAIM_LEDGER.md section 4 |
+| Hindsight (reference project) | Hindsight: a Sui prediction market built for the Tatum x Walrus Total Recall hackathon (Track 01). Tailcall adapts one idea from it: a credibility weight n/(n+20) that shrinks a Brier skill score toward zero when the sample is small. The weight is defined in docs/CLAIM_LEDGER.md, and the scoring script shows it beside each result (`w` and `bss_shrunk` in results.json). No code was copied. | The weight `w = n / (n + 20)` and the Brier skill score against B1 are defined in docs/CLAIM_LEDGER.md section 4 |
 
 Precall and Tailcall both commit AI calls on Solana, a week apart. They are separate entries with
 separate code, programs and keys.
