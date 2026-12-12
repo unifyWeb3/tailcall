@@ -1,0 +1,11 @@
+{
+  "name": "@tailcall/web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@tailcall/agent": "workspace:*",
+    "@tailcall/core": "workspace:*",
+    "@tailcall/data": "workspace:*"
+  }
+}

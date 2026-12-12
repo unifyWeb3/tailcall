@@ -53,13 +53,31 @@ importers:
       '@x402/svm':
         specifier: 2.33.0
         version: 2.33.0(@solana/kit@8.6.0(typescript@5.9.3))(@solana/sysvars@8.6.0(typescript@5.9.3))(typescript@5.9.3)
+      better-sqlite3:
+        specifier: ^13.2.0
+        version: 13.2.0
       hono:
         specifier: 4.13.23
         version: 4.13.23
     devDependencies:
+      '@types/better-sqlite3':
+        specifier: ^9.6.0
+        version: 9.6.0
       '@x402/fetch':
         specifier: 2.33.0
         version: 2.33.0
+
+  apps/web:
+    dependencies:
+      '@tailcall/agent':
+        specifier: workspace:*
+        version: link:../../packages/agent
+      '@tailcall/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@tailcall/data':
+        specifier: workspace:*
+        version: link:../../packages/data
 
   apps/worker:
     dependencies:

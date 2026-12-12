@@ -1,0 +1,15 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "echo 'prebuilt: no install'",
+  "buildCommand": "echo 'prebuilt: apps/web/api/check.mjs is built by pnpm web:build'",
+  "outputDirectory": "public",
+  "functions": {
+    "api/check.mjs": { "maxDuration": 180 }
+  },
+  "headers": [
+    { "source": "/(.*)", "headers": [
+      { "key": "x-content-type-options", "value": "nosniff" },
+      { "key": "referrer-policy", "value": "strict-origin-when-cross-origin" }
+    ] }
+  ]
+}

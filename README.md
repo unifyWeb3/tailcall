@@ -1,11 +1,147 @@
 # Tailcall
 
-Powered by CoinGecko (https://www.coingecko.com/en/api/). On-chain data provided by
-GeckoTerminal (https://www.geckoterminal.com). Tailcall is an independent project, not affiliated
-with or endorsed by CoinGecko.
+Tailcall is for Solana DEX traders and trading agents who need to know, before they buy into a new
+pool, whether its liquidity and price will hold for the next hour, from an AI agent whose every
+past forecast is sealed on Solana before the outcome and can't be deleted.
 
-Work in progress. This README so far holds the data and terms section, the lineage and the licence;
-the rest comes at M7.
+Data provided by [CoinGecko](https://www.coingecko.com) (https://www.coingecko.com/en/api/).
+On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com). Tailcall is an independent
+project, not affiliated with or endorsed by CoinGecko.
+
+- **Live page:** `<add the Vercel URL>`
+- **Demo video (3 min):** `<add the video link>`
+- **Program (Solana devnet):** [`3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB`](https://explorer.solana.com/address/3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB?cluster=devnet)
+
+## What it does
+
+1. **Check a pool.** Paste any Solana pool address on the page. A server function reads the pool
+   from the CoinGecko on-chain API, runs the agent on it and returns two probabilities for the next
+   hour: `LP_HOLD_1H` (liquidity providers remove less than USD 5,000) and `NO_CRASH_1H` (the lowest
+   price stays at or above half of the last complete minute's close). Every number the agent cites
+   is checked against the evidence, and the page lists each feature with the CoinGecko endpoint it
+   came from and when it was fetched (`apps/web/src/check.ts`).
+2. **See the track record.** Below the check, the page reads every sealed call straight from the
+   Solana program in your browser: wins, losses, pending and unresolvable calls, with a raw-account
+   inspector and Solana Explorer links (`apps/web/public/app.js`). No Tailcall server is involved.
+3. **Seal forecasts.** A worker on GitHub Actions scouts new and trending pools every 13 minutes,
+   forecasts the two rules, and commits a hash of each call to the program before its hour starts.
+   After the hour it reveals the call, resolves the outcome from CoinGecko data and writes it on
+   chain (`apps/worker/src/live/`, `.github/workflows/tick.yml`).
+
+## Screenshots
+
+<!-- 2 to 4 screenshots, required for the submission. Suggested: -->
+1. `<screenshot: the check result for a pool, both probabilities and the formula line>`
+2. `<screenshot: the evidence table with CoinGecko endpoints>`
+3. `<screenshot: the sealed-calls scoreboard>`
+4. `<screenshot: the account inspector open on one call>`
+
+## Run it locally
+
+Requirements: Node 22 or later and pnpm 10 (`corepack enable`).
+
+```sh
+git clone https://github.com/unifyWeb3/tailcall && cd tailcall
+pnpm install
+cp .env.example .env          # then fill in your own values; .env is git-ignored
+pnpm test                     # the full suite, no network
+pnpm verify                   # checks every sealed call against devnet (no key, no funds)
+```
+
+Check page and its server function:
+
+```sh
+pnpm web:build                # bundles apps/web/src into apps/web/api/check.mjs
+pnpm web:dev                  # http://localhost:3000, reads .env; no Vercel account needed
+```
+
+`.env.example` lists every variable with no real values. The check page needs
+`COINGECKO_API_KEY`; with `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODELS` it also writes a forecast,
+and without them it returns the evidence only.
+
+## Deploying the page
+
+Vercel, project root `apps/web`. `apps/web/vercel.json` turns off install and build, serves
+`public/` and runs the committed bundle `api/check.mjs` (up to 180 s). Set `COINGECKO_API_KEY`,
+`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODELS` and `CALIBRATION_K=0.1` as server-side environment
+variables. They are never sent to the browser. Run `pnpm web:build` and commit the bundle after
+changing anything under `packages/` or `apps/web/src/`.
+
+## How the CoinGecko API is used
+
+One Pro API key, read only on the server (the GitHub Actions worker and the Vercel function). The
+client refuses any endpoint outside this list before sending (`packages/data/src/client.ts`):
+
+| Endpoint | Used for |
+|---|---|
+| `/onchain/networks/solana/new_pools`, `/trending_pools` | the worker's scout; the page's three sample pools |
+| `/onchain/networks/solana/pools/{address}` | reserve, quote-side and base-side liquidity, locked liquidity, buyers plus sellers, price, age, DEX |
+| `/onchain/networks/solana/tokens/{address}/info` | mint and freeze authority, honeypot flag, holder count, token score |
+| `/onchain/networks/solana/pools/{address}/ohlcv/minute` | 1-minute and 5-minute candles: lows against the last close, candle gaps, the crash outcome |
+| `/onchain/networks/solana/tokens/{address}/top_holders` | top-10 and largest-holder shares |
+| `/onchain/networks/solana/pools/{address}/trades` | buys and sells in the last hour, in count and USD |
+| `/onchain/networks/solana/pools/{address}/liquidity_events` | liquidity adds and removes in the last hour, and the LP outcome |
+| `/key` | our own credit usage; the agent stops when under 20% of the monthly credit is left |
+
+The endpoint list, with the features taken from each, is in `packages/agent/src/endpoints.ts` and
+`packages/agent/src/featurizer.ts`. A planner step picks up to four of the optional endpoints per
+pool. Raw answers are kept encrypted for 24 hours at most (see Data and terms below). The check
+page keeps nothing: each check runs on a temporary store that is deleted when the answer is sent.
+
+## How Solana is used
+
+An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's record.
+
+- **Program ID:** `3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB`
+- **Agent account (PDA):** seeds `["agent", authority]`. Holds the name, the resolver key, and the
+  counts of calls committed, revealed, resolved and unresolvable, the Brier sum and the YES count.
+- **Call account (PDA):** seeds `["call", agent PDA, call_id as u64 little-endian]`. Holds the
+  commitment, rule, t0, horizon, commit time and slot, status, p (after reveal), outcome and
+  reason code. The layout is decoded in the browser in `apps/web/public/app.js`.
+- **Instructions:** `init_agent`, `commit_call` (only before t0, at most 15 minutes ahead),
+  `reveal_call` (the program recomputes the hash and refuses a mismatch), `resolve_call` and
+  `mark_unresolvable` (resolver key only). There is no instruction that closes or edits a call.
+- **Commitment:** SHA-256 over the agent's address, the call id, the call bytes and a secret salt
+  (docs/HASHING.md), so a commitment can't be copied by another agent.
+- **Upgrade authority:** as of 2026-12-12 the program is still upgradeable (authority
+  `6brreydC3kkG5BYELWYC3vBpFRYQTHd4ha2KEgrBiAFH`). It is revoked before the first production call
+  (D77), and the live worker refuses to start on devnet while it is not. The page reads and shows
+  the current status from chain.
+- **Production agent:** authority `EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD`. A separate
+  rehearsal agent (`5wzEzpDFarqpnxT1mUGh6aapPJumzUJ2dJNQJQ4aC18w`) is labelled as such on the page.
+
+## Calibration
+
+Before sealing, the agent ran in shadow mode on real pools (`ledger/shadow-spread.json`). Its raw
+forecasts were overconfident: on `LP_HOLD_1H` the mean raw p was 93% while 52% of pools held. Its
+Brier skill score against the running base rate (B1) was negative.
+
+Sealed calls therefore shrink the raw p toward B1 (D70, D81, D85):
+
+```
+p = B1 + K × (raw − B1),   K = 0.1
+```
+
+B1 is the YES share of the rule's calls already resolved on chain (5000 bps before any). K is set
+in `.github/workflows/tick.yml`, before the first production call. Replayed on the shadow record:
+
+| Rule | Shadow calls with B1 | BSS, K = 1 (off) | BSS, K = 0.1 |
+|---|---|---|---|
+| `LP_HOLD_1H` | 52 | −0.68 | −0.01 |
+| `NO_CRASH_1H` | 35 | −0.59 | −0.02 |
+
+Calibration removes the overconfidence. It does not show an edge: on the shadow record every K
+above 0 still scores below the base rate. Whether the agent beats B1 is what the sealed record
+will show; `results.json` reports it either way, including a negative score. The check page uses
+the same formula and the same K, with B1 from the shadow record, and prints the formula with each
+answer.
+
+## Limitations
+
+- Two rules, one-hour horizon, Solana only, devnet records.
+- The shadow record does not show skill over the base rate; see Calibration.
+- The check page's answer is not sealed and not part of the record.
+- Not financial advice.
 
 ## Data and terms
 
@@ -31,14 +167,17 @@ client refuses any other endpoint before sending.
 | Shadow calls: pool address, rule, times, our p, outcome | our output, plus an outcome resolved from Coingecko data | SQLite `shadow_calls` | kept |
 | Aggregates: base rates, void codes, per-DEX add/remove counts, scout funnel counts (pools checked and why they did not qualify; no pool id), credits used | counts derived from Coingecko data | SQLite | kept |
 
+The check page (`apps/web`) keeps the same items for one request only, in a temporary directory
+under a random key that is deleted when the answer is sent.
+
 The probe shadow (constant forecaster, D67) keeps the same items in `data/probe/`, and the live
 worker in `data/live/` (`data/rehearsal/` for the devnet rehearsal), all under the same purge. Data reports (`pnpm data:report`, aggregates only) go to `data/reports/`. Nothing in `data/`
 is committed to git.
 
 ### What we show
 
-- Cards, and later the UI (M5/M6), show Coingecko values only as displayed values next to
-  "Powered by CoinGecko". The evidence drawer shows a value only while the 24 h cache holds it;
+- Cards and the check page show Coingecko values only as displayed values next to
+  "Data provided by CoinGecko". The check page fetches them fresh for each request and does not cache them. The evidence drawer shows a value only while the 24 h cache holds it;
   afterwards it says the evidence expired under the terms.
 - Token names and symbols are shown as plain text after stripping control characters, and are
   never sent to a model.

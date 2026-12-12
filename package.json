@@ -28,7 +28,9 @@
     "chain:smoke": "tsx packages/chain/src/cli/smoke.ts",
     "verify": "tsx packages/chain/src/cli/verify.ts",
     "results": "tsx packages/chain/src/cli/results.ts",
-    "recheck": "tsx apps/worker/src/cli/recheck.ts"
+    "recheck": "tsx apps/worker/src/cli/recheck.ts",
+    "web:build": "node scripts/build-web.mjs",
+    "web:dev": "node --env-file-if-exists=.env scripts/serve-web.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",

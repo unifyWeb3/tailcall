@@ -23,7 +23,7 @@ export interface Candidate {
   readonly pool: string;
   readonly baseToken: string;
   readonly dex: string | null;
-  readonly source: "new_pools" | "trending_pools" | "other";
+  readonly source: "new_pools" | "trending_pools" | "user_check" | "other";
 }
 
 export interface CallDecision {
@@ -197,6 +197,9 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
   if (openRules.length === 0) return abstain("dedupe", "every rule already has an open call for this pool");
   const h = deps.headroom();
   if (h === undefined || h < 0.2) return abstain("credits", "monthly credit headroom under 20% or unknown");
+
+  // D84: a pasted pool may be checked, never sealed.
+  if (c.source === "user_check" && deps.mode === "live") return abstain("universe", "a pasted pool is never sealed");
 
   // 2. Base evidence and universe pre-gate (t0 estimated from now).
   const set0 = await fetchAll(deps.evidence, BASE_NAMES, target, signal);
