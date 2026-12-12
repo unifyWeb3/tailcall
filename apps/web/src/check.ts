@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { deriveSubKeys } from "@tailcall/core";
+import { deriveSubKeys, sha256Hex, utf8 } from "@tailcall/core";
 import { checkPoolList, openRuntime, realClock, refreshKeyStatus, type DataConfig, type Env } from "@tailcall/data";
 import {
   b1FromCounts,
@@ -79,6 +79,8 @@ export interface CheckResult {
   readonly generated_at: string;
   readonly model: string | null;
   readonly calibration_k: string;
+  /** SHA-256 of the canonical guardrail-receipt core (receiptCanonical): anyone can recompute it from the copied receipt and check it was not edited. */
+  readonly receipt_hash: string;
   readonly rules: readonly CheckRule[];
   readonly features: readonly CheckFeature[];
   readonly narrative: { readonly summary: string; readonly claims: readonly { readonly text: string; readonly feature: string; readonly value: string }[] } | null;
@@ -113,6 +115,32 @@ function endpointOf(name: string): string {
 
 function kText(kE4: number): string {
   return (kE4 / 10_000).toFixed(4).replace(/\.?0+$/, "") || "0";
+}
+
+/** The part of a guardrail receipt a third party can recompute and hash. Field order is fixed here and mirrored in scripts/verify-receipt.mjs. */
+export interface ReceiptCore {
+  readonly pool: string;
+  readonly base_token: string;
+  readonly calibration_k: string;
+  readonly generated_at: string;
+  readonly model: string | null;
+  readonly rules: readonly { readonly rule: string; readonly p_bps: number | null; readonly raw_p_bps: number | null; readonly b1_bps: number; readonly decision: string }[];
+}
+
+export function receiptCanonical(core: ReceiptCore): string {
+  return JSON.stringify({
+    v: 1,
+    pool: core.pool,
+    base_token: core.base_token,
+    calibration_k: core.calibration_k,
+    generated_at: core.generated_at,
+    model: core.model,
+    rules: core.rules.map((r) => [r.rule, r.p_bps, r.raw_p_bps, r.b1_bps, r.decision]),
+  });
+}
+
+export function receiptHash(core: ReceiptCore): string {
+  return sha256Hex(utf8(receiptCanonical(core)));
 }
 
 /**
@@ -159,6 +187,7 @@ export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number, b
     generated_at: card.generated_at,
     model: card.model,
     calibration_k: kText(kE4),
+    receipt_hash: receiptHash({ pool: card.pool, base_token: baseToken, calibration_k: kText(kE4), generated_at: card.generated_at, model: card.model, rules }),
     rules,
     features: card.features.map((f) => ({
       name: f.name,

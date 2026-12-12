@@ -27659,6 +27659,20 @@ function endpointOf(name) {
 function kText(kE4) {
   return (kE4 / 1e4).toFixed(4).replace(/\.?0+$/, "") || "0";
 }
+function receiptCanonical(core) {
+  return JSON.stringify({
+    v: 1,
+    pool: core.pool,
+    base_token: core.base_token,
+    calibration_k: core.calibration_k,
+    generated_at: core.generated_at,
+    model: core.model,
+    rules: core.rules.map((r) => [r.rule, r.p_bps, r.raw_p_bps, r.b1_bps, r.decision])
+  });
+}
+function receiptHash(core) {
+  return sha256Hex(utf8(receiptCanonical(core)));
+}
 function llmFailureReason(error62) {
   const http = /^HTTP (\d{3})\b/.exec(error62);
   if (http?.[1] !== void 0) return `language model request failed: HTTP ${http[1]}`;
@@ -27695,6 +27709,7 @@ function toResult(card, kE4, b1, baseToken) {
     generated_at: card.generated_at,
     model: card.model,
     calibration_k: kText(kE4),
+    receipt_hash: receiptHash({ pool: card.pool, base_token: baseToken, calibration_k: kText(kE4), generated_at: card.generated_at, model: card.model, rules }),
     rules,
     features: card.features.map((f) => ({
       name: f.name,
