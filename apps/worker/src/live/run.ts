@@ -215,7 +215,7 @@ export async function runLive(o: LiveOptions): Promise<number> {
             hasOpen: (pool, ruleId) => engine.hasOpen(pool, ruleId),
             b1Bps: (ruleId) => b1[ruleId] ?? 5000,
             admit: async (pool: string, dex: string | null, call: CallDecision, grounding: { firstPass: boolean | null; final: boolean | null }, signal?: AbortSignal) => {
-              await engine.admit({ pool, dex, ruleId: call.ruleId, pBps: call.pBps, t0: call.t0, horizonTs: call.horizonTs, decidedAtMs: call.decidedAtMs, modelIdHash: call.modelIdHash, gateBits: call.gates.passed, claimIds: call.claimIds, source: "pipeline", firstPassGrounded: grounding.firstPass, cardGrounded: grounding.final, model: call.model, rawPBps: call.rawPBps, b1Bps: call.b1Bps, calibrationKE4: call.calibrationKE4 }, signal);
+              await engine.admit({ pool, dex, ruleId: call.ruleId, pBps: call.pBps, t0: call.t0, horizonTs: call.horizonTs, decidedAtMs: call.decidedAtMs, modelIdHash: call.modelIdHash, gateBits: call.gates.passed, gatesRan: call.gates.ran, claimIds: call.claimIds, source: "pipeline", firstPassGrounded: grounding.firstPass, cardGrounded: grounding.final, model: call.model, rawPBps: call.rawPBps, b1Bps: call.b1Bps, calibrationKE4: call.calibrationKE4 }, signal);
             },
           },
         },

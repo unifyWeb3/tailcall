@@ -65,6 +65,7 @@ export interface Admission {
   readonly calibrationKE4?: number;
   readonly firstPassGrounded?: boolean | null;
   readonly cardGrounded?: boolean | null;
+  readonly gatesRan?: number;
 }
 
 export interface EngineDeps {
@@ -225,6 +226,7 @@ export class LiveEngine {
       ...(a.calibrationKE4 !== undefined ? { calibrationKE4: a.calibrationKE4 } : {}),
       ...(a.firstPassGrounded !== undefined ? { firstPassGrounded: a.firstPassGrounded } : {}),
       ...(a.cardGrounded !== undefined ? { cardGrounded: a.cardGrounded } : {}),
+      ...(a.gatesRan !== undefined ? { gatesRan: a.gatesRan } : {}),
       state: "DRAFT",
       resolveAttempts: 0,
       resolveNextAtMs: 0,
@@ -553,6 +555,7 @@ export class LiveEngine {
       calibration_k_e4: r.calibrationKE4 ?? null,
       first_pass_grounded: r.firstPassGrounded ?? null,
       card_grounded: r.cardGrounded ?? null,
+      gates_ran: r.gatesRan ?? null,
       commitment: r.commitment,
       canonical_call_bytes: r.callBytes,
       salt: toHex(deriveSalt(this.d.saltKey, BigInt(r.callId))),

@@ -54,6 +54,8 @@ export interface LiveRecord {
   /** C2 (D83): the card's first-pass grounding and its final grounding when the call was sealed. */
   readonly firstPassGrounded?: boolean | null;
   readonly cardGrounded?: boolean | null;
+  /** Mask of the gates that ran (the sealed gate_bits are the ones that passed); for the paid API. */
+  readonly gatesRan?: number;
   state: CallState;
   reason?: string;
   outcome?: boolean;

@@ -1,0 +1,21 @@
+{
+  "name": "@tailcall/api",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@hono/node-server": "2.1.11",
+    "@solana/kit": "8.6.0",
+    "@tailcall/agent": "workspace:*",
+    "@tailcall/chain": "workspace:*",
+    "@tailcall/core": "workspace:*",
+    "@tailcall/data": "workspace:*",
+    "@x402/core": "2.33.0",
+    "@x402/hono": "2.33.0",
+    "@x402/svm": "2.33.0",
+    "hono": "4.13.23"
+  },
+  "devDependencies": {
+    "@x402/fetch": "2.33.0"
+  }
+}
