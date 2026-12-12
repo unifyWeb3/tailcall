@@ -99,7 +99,45 @@ const link = (a) => `<a href="${explorer(a)}" target="_blank" rel="noopener"><co
 const utc = (ts) => new Date(ts * 1000).toISOString().slice(0, 16).replace("T", " ");
 const pct = (bps) => `${(bps / 100).toFixed(bps % 100 === 0 ? 0 : 1)}%`;
 const card = (k, v, sub = "") => `<div class="card"><div class="k">${esc(k)}</div><div class="v">${v}</div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>`;
-const fx = (x, d = 3) => (x === null || x === undefined || Number.isNaN(x) ? "–" : Number(x).toFixed(d));
+const stat = (v, k, sub = "") => `<div class="stat"><div class="stat-v">${v}</div><div class="stat-k">${esc(k)}${sub ? ` · ${esc(sub)}` : ""}</div></div>`;
+const fx = (x, d = 3) => (x === null || x === undefined || Number.isNaN(x) ? "n/a" : Number(x).toFixed(d));
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// ---------- theme and motion ----------
+function applyTheme(theme) {
+  const root = document.documentElement;
+  const btn = $("theme-toggle");
+  root.dataset.theme = theme;
+  if (btn) {
+    btn.setAttribute("aria-pressed", String(theme === "dark"));
+    btn.setAttribute("aria-label", theme === "dark" ? "Switch to light theme" : "Switch to dark theme");
+  }
+}
+
+function initTheme() {
+  const saved = (() => { try { return localStorage.getItem("tailcall-theme"); } catch { return null; } })();
+  const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  applyTheme(saved === "dark" || saved === "light" ? saved : (systemDark ? "dark" : "light"));
+  $("theme-toggle")?.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    try { localStorage.setItem("tailcall-theme", next); } catch { /* private mode */ }
+    drawShadow(SHADOW_ROWS);
+  });
+}
+
+function initReveal() {
+  if (reducedMotion() || !("IntersectionObserver" in window)) return;
+  const targets = document.querySelectorAll(".section-head, .hero-inner, .panel-head, .result-head");
+  const io = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      entry.target.classList.add("in-view");
+      io.unobserve(entry.target);
+    }
+  }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+  for (const el of targets) { el.classList.add("reveal"); io.observe(el); }
+}
 
 // ---------- sealed calls ----------
 async function loadUpgradeAuthority() {
@@ -109,15 +147,21 @@ async function loadUpgradeAuthority() {
     if (!pd) return;
     const info = await rpc("getAccountInfo", [pd, { encoding: "jsonParsed" }]);
     const auth = info?.value?.data?.parsed?.info?.authority;
-    $("authority").innerHTML = auth
-      ? `The program is still upgradeable (authority ${link(auth)}). Production calls are sealed only after the authority is revoked, so nobody, including us, can change the rules under a sealed call.`
-      : `The program's upgrade authority is revoked: its code can no longer change.`;
+    const el = $("authority");
+    if (auth) {
+      el.className = "note panel-note";
+      el.innerHTML = `The program is still upgradeable (authority ${link(auth)}). Production calls are sealed only after the authority is revoked, so nobody, including us, can change the rules under a sealed call.`;
+    } else {
+      el.className = "note note-ok panel-note";
+      el.innerHTML = `The program's upgrade authority is revoked: its code can no longer change.`;
+    }
   } catch { /* optional */ }
 }
 
 const PRODUCTION = "EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD";
 let CALLS = new Map();
 let AGENTS = new Map();
+let SHADOW_ROWS = [];
 
 /**
  * Skill against the running base rate, the way results.json defines it: B1 for a call = YES share
@@ -158,8 +202,15 @@ function renderCounters(prodCalls) {
     else if (c.pBps === 5000) continue;
     else if ((c.pBps > 5000) === c.outcome) right++; else wrong++;
   }
-  $("counters").innerHTML = card("Right side of 50%", `<span class="good">${right}</span>`) + card("Wrong side", `<span class="bad">${wrong}</span>`) +
-    card("Pending", String(pending)) + card("Unresolvable", String(unres), "kept in the record");
+  $("counters").innerHTML = stat(`<span class="good">${right}</span>`, "Right side of 50%") +
+    stat(`<span class="bad">${wrong}</span>`, "Wrong side") +
+    stat(String(pending), "Pending") +
+    stat(String(unres), "Unresolvable", "kept in the record");
+}
+
+function callStatus(c) {
+  if (c.status === "Unresolvable") return `<span class="tag tag-warn">Unresolvable</span>`;
+  return `<span class="tag">${esc(c.status)}</span>`;
 }
 
 function openInspector(pda) {
@@ -170,7 +221,7 @@ function openInspector(pda) {
     ["Account (PDA)", `<a href="${explorer(pda)}" target="_blank" rel="noopener">${esc(pda)}</a>`],
     ["Seeds", `"call", agent PDA, call_id (u64 LE)`],
     ["Agent PDA", `<a href="${explorer(c.agent)}" target="_blank" rel="noopener">${esc(c.agent)}</a>`],
-    ["Agent authority", agent ? esc(agent.authority) : "–"],
+    ["Agent authority", agent ? esc(agent.authority) : "n/a"],
     ["call_id", String(c.callId)],
     ["rule", `${c.ruleId} (${rule})`],
     ["t0", `${c.t0} (${utc(c.t0)} UTC)`],
@@ -189,7 +240,7 @@ function openInspector(pda) {
   ];
   $("inspector-title").textContent = `Call #${c.callId} · ${rule}`;
   $("inspector-body").innerHTML = `<dl class="kv">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>
-    <p class="muted small">Decoded in your browser from the raw account bytes. Check it on the
+    <p class="fineprint">Decoded in your browser from the raw account bytes. Check it on the
     <a href="${explorer(pda)}" target="_blank" rel="noopener">Solana Explorer (devnet)</a>.</p>`;
   $("inspector").showModal();
 }
@@ -216,17 +267,17 @@ async function loadLive() {
   renderBadge(prodCalls, false);
   renderCounters(prodCalls);
 
-  const agentCards = [...AGENTS.entries()]
+  const agentRows = [...AGENTS.entries()]
     .sort(([, a], [, b]) => (b.authority === PRODUCTION) - (a.authority === PRODUCTION))
     .map(([pda, a]) => {
       const resolved = Number(a.callsResolved);
       const meanBrier = resolved > 0 ? Number(a.brierSumE8) / 1e8 / resolved : null;
       const label = KNOWN_AGENTS[a.authority] || "Other agent";
-      return card(label, `${a.callsCommitted} sealed`,
-        `${a.callsRevealed} revealed · ${a.callsResolved} resolved · ${a.callsUnresolvable} unresolvable<br>` +
-        `mean Brier ${meanBrier === null ? "– (none resolved yet)" : fx(meanBrier)} · account ${link(pda)}`);
+      return `<div class="agent-row"><div class="agent-name">${esc(label)}</div><div class="agent-sealed">${a.callsCommitted} sealed</div>
+        <div class="agent-detail">${a.callsRevealed} revealed · ${a.callsResolved} resolved · ${a.callsUnresolvable} unresolvable<br>
+        mean Brier ${meanBrier === null ? "n/a (none resolved yet)" : fx(meanBrier)} · account ${link(pda)}</div></div>`;
     });
-  $("agents").innerHTML = agentCards.length ? agentCards.join("") : `<p class="muted">No agent account on chain yet.</p>`;
+  $("agents").innerHTML = agentRows.length ? agentRows.join("") : `<p class="fineprint">No agent account on chain yet.</p>`;
 
   const rows = decoded.map((c) => {
     const rule = RULES[c.ruleId] || { name: `rule ${c.ruleId}`, yes: "YES", no: "NO" };
@@ -235,14 +286,14 @@ async function loadLive() {
     const hidden = c.status === "Committed";
     const p = hidden ? `<span class="muted">sealed</span>` : pct(c.pBps);
     let outcome = `<span class="muted">pending</span>`;
-    if (c.outcome !== null) outcome = `<span class="pill ${c.outcome ? "yes" : "no"}">${c.outcome ? rule.yes : rule.no}</span>`;
-    else if (c.status === "Unresolvable") outcome = `<span class="pill warn">${REASON[c.reasonCode] || "unresolvable"}</span>`;
-    const brier = c.outcome !== null && !hidden ? fx((c.pBps / 10000 - (c.outcome ? 1 : 0)) ** 2) : "–";
+    if (c.outcome !== null) outcome = `<span class="tag ${c.outcome ? "tag-pos" : "tag-neg"}">${c.outcome ? rule.yes : rule.no}</span>`;
+    else if (c.status === "Unresolvable") outcome = `<span class="tag tag-warn">${REASON[c.reasonCode] || "unresolvable"}</span>`;
+    const brier = c.outcome !== null && !hidden ? fx((c.pBps / 10000 - (c.outcome ? 1 : 0)) ** 2) : "n/a";
     return `<tr data-pda="${esc(c.pda)}" tabindex="0"><td>#${c.callId}</td><td>${esc(who)}</td><td><code>${rule.name}</code></td>` +
-      `<td>${utc(c.t0)} → ${utc(c.horizonTs).slice(11)}</td><td>${utc(c.committedTs)}</td><td>${c.status}</td><td class="num">${p}</td><td>${outcome}</td><td class="num">${brier}</td></tr>`;
+      `<td>${utc(c.t0)} → ${utc(c.horizonTs).slice(11)}</td><td>${utc(c.committedTs)}</td><td>${callStatus(c)}</td><td class="num">${p}</td><td>${outcome}</td><td class="num">${brier}</td></tr>`;
   });
   const tbody = $("calls").querySelector("tbody");
-  tbody.innerHTML = rows.length ? rows.join("") : `<tr><td colspan="9" class="muted">No sealed calls on chain yet.</td></tr>`;
+  tbody.innerHTML = rows.length ? rows.join("") : `<tr><td colspan="9" class="fineprint">No sealed calls on chain yet.</td></tr>`;
   tbody.onclick = (e) => { const tr = e.target.closest("tr[data-pda]"); if (tr) openInspector(tr.dataset.pda); };
   tbody.onkeydown = (e) => { if (e.key === "Enter") { const tr = e.target.closest("tr[data-pda]"); if (tr) openInspector(tr.dataset.pda); } };
 }
@@ -254,43 +305,56 @@ const RULE_TEXT = {
   NO_CRASH_1H: { title: "No crash", yes: "price stays above half of its current level for the next hour" },
 };
 
+function resultCard(x, r) {
+  const t = RULE_TEXT[x.rule] || { title: x.rule, yes: "YES" };
+  const head = `<div class="result-card-head"><div><div class="rule-name">${esc(t.title)}</div><div class="rule-code">${esc(x.rule)}</div></div></div>`;
+  if (x.p_bps === null) {
+    return `<div class="result-card">${head}<div class="result-p muted">none</div>
+      <div class="result-caption">No forecast for this rule.</div>${x.failures.length ? `<ul class="fails">${x.failures.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}</div>`;
+  }
+  const decision = x.decision === "call"
+    ? `<span class="tag tag-pos">Passes gates</span>`
+    : `<span class="tag tag-warn">Blocked by gates</span>`;
+  const b1 = pct(x.b1_bps);
+  return `<div class="result-card">${head}
+    <div class="result-p">${pct(x.p_bps)}</div>
+    <div class="result-caption">chance that ${esc(t.yes)}</div>
+    <div class="compare">
+      <div class="compare-track"><div class="compare-bar" style="width:${x.p_bps / 100}%"></div><div class="compare-tick" style="left:${x.b1_bps / 100}%"></div></div>
+      <div class="compare-labels"><span>0%</span><span>B1 ${b1}</span><span>100%</span></div>
+    </div>
+    <div class="formula">B1 ${b1} + ${esc(r.calibration_k)} × (raw ${pct(x.raw_p_bps)} − B1 ${b1}) = ${pct(x.p_bps)}</div>
+    <div class="result-decision"><span class="mini-label">Decision</span>${decision}</div>
+    <div class="result-note">B1 is how often this rule came out YES before. ${x.decision === "call" ? "The call passes every gate." : x.decision === "no_call" ? "The call would not be sealed:" : ""}</div>
+    ${x.failures.length ? `<ul class="fails">${x.failures.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}</div>`;
+}
+
 function renderCheck(r) {
   const sec = $("result"); sec.hidden = false;
   const tok = r.token && (r.token.symbol || r.token.name) ? ` · ${esc(r.token.symbol || "")} ${r.token.name ? `(${esc(r.token.name)})` : ""}` : "";
   $("result-title").innerHTML = `<code>${short(r.pool)}</code>${tok}`;
   const statusText = { call: "The agent would make this call.", no_call: "The agent formed a view but its own gates would not seal it.", evidence_only: "Evidence only: no grounded forecast.", abstain: "The agent abstained." }[r.status] || r.status;
   $("result-status").innerHTML = `${esc(statusText)}${r.abstain_reason ? ` <span class="muted">(${esc(r.abstain_reason)})</span>` : ""} · ${esc(r.dex || "")} · ${esc(r.generated_at.slice(11, 19))} UTC${r.model ? ` · model ${esc(r.model)}` : ""}`;
-  $("result-rules").innerHTML = r.rules.map((x) => {
-    const t = RULE_TEXT[x.rule] || { title: x.rule, yes: "YES" };
-    if (x.p_bps === null) {
-      return `<div class="card"><div class="k">${esc(t.title)} · ${esc(x.rule)}</div><div class="v big muted">–</div>
-        <div class="sub">No forecast for this rule.</div>${x.failures.length ? `<ul class="fails">${x.failures.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}</div>`;
-    }
-    return `<div class="card"><div class="k">${esc(t.title)} · ${esc(x.rule)}</div>
-      <div class="v big">${pct(x.p_bps)}</div>
-      <div class="sub">chance that ${esc(t.yes)}</div>
-      <div class="meter"><span style="width:${x.p_bps / 100}%"></span></div>
-      <div class="formula">model said ${pct(x.raw_p_bps)}; shrunk toward ${pct(x.b1_bps)}: ${pct(x.b1_bps)} + ${esc(r.calibration_k)} × (${pct(x.raw_p_bps)} − ${pct(x.b1_bps)}) = ${pct(x.p_bps)}</div>
-      <div class="sub">B1 ${pct(x.b1_bps)} is how often this rule came out YES before. ${x.decision === "call" ? "Passes every gate." : x.decision === "no_call" ? "Would not be sealed:" : ""}</div>
-      ${x.failures.length ? `<ul class="fails">${x.failures.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}</div>`;
-  }).join("");
+  $("result-rules").innerHTML = r.rules.map((x) => resultCard(x, r)).join("");
   const n = r.narrative;
-  $("result-narrative").innerHTML = n ? `<h3>Why</h3><p>${esc(n.summary)}</p><ul class="claims">${n.claims.map((c) => `<li>${esc(c.text)} <span class="muted small">checked: <code>${esc(c.feature)}</code> = ${esc(c.value)}</span></li>`).join("")}</ul>` : "";
+  $("result-narrative").innerHTML = n ? `<div class="narrative-card"><div class="mini-label">Why</div>
+    <p class="narrative-summary">${esc(n.summary)}</p>
+    <ul class="claims">${n.claims.map((c) => `<li>${esc(c.text)} <span class="fineprint">checked: <code>${esc(c.feature)}</code> = ${esc(c.value)}</span></li>`).join("")}</ul></div>` : "";
   $("result-features").querySelector("tbody").innerHTML = r.features.map((f) => {
-    const src = f.evidence.map((e) => `<code>${esc(e.endpoint)}</code>`).join("<br>") + (f.formula ? `<br><span class="muted small">derived: ${esc(f.formula)}</span>` : "");
+    const src = f.evidence.map((e) => `<code>${esc(e.endpoint)}</code>`).join("<br>") + (f.formula ? `<br><span class="fineprint">derived: ${esc(f.formula)}</span>` : "");
     const at = f.evidence.map((e) => esc(e.fetched_at.slice(11, 19))).join("<br>");
-    return `<tr><td><code>${esc(f.name)}</code></td><td class="num">${f.value === null ? "–" : esc(f.value)}${f.unit && !["none", "id", "category", "yes/no", "ISO time"].includes(f.unit) ? ` <span class="muted">${esc(f.unit)}</span>` : ""}</td><td>${src}</td><td>${at}</td></tr>`;
+    return `<tr><td><code>${esc(f.name)}</code></td><td class="num">${f.value === null ? "n/a" : esc(f.value)}${f.unit && !["none", "id", "category", "yes/no", "ISO time"].includes(f.unit) ? ` <span class="muted">${esc(f.unit)}</span>` : ""}</td><td>${src}</td><td>${at}</td></tr>`;
   }).join("");
-  sec.scrollIntoView({ behavior: "smooth", block: "start" });
+  sec.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
 }
 
 async function runCheck(pool) {
   const btn = $("check-btn");
   if (!POOL_RE.test(pool)) { showCheckError("That is not a Solana pool address."); return; }
-  btn.disabled = true; btn.innerHTML = `<span class="spinner"></span>Checking`;
+  btn.disabled = true; btn.textContent = "Checking · 0s";
   $("result").hidden = true;
   const started = Date.now();
-  const tick = setInterval(() => { btn.innerHTML = `<span class="spinner"></span>${Math.round((Date.now() - started) / 1000)} s`; }, 1000);
+  const tick = setInterval(() => { btn.textContent = `Checking · ${Math.round((Date.now() - started) / 1000)}s`; }, 1000);
   try {
     const res = await fetch(`api/check?pool=${encodeURIComponent(pool)}`, { cache: "no-store" });
     const body = await res.json().catch(() => ({ ok: false, error: `The server answered ${res.status}.` }));
@@ -317,10 +381,10 @@ async function loadSamples() {
     const res = await fetch("api/check?samples=1", { cache: "no-store" });
     const body = await res.json();
     if (!body.ok || !body.pools.length) throw new Error("none");
-    box.innerHTML = `<span class="muted small">Try a trending pool:</span>` + body.pools.map((p) =>
+    box.innerHTML = `<span class="fineprint">Try a trending pool:</span>` + body.pools.map((p) =>
       `<button type="button" class="chip" data-pool="${esc(p.pool)}">${esc(short(p.pool))} · ${esc(p.dex)} · ${Math.floor(p.age_minutes / 60)}h${String(p.age_minutes % 60).padStart(2, "0")}</button>`).join("");
     box.onclick = (e) => { const b = e.target.closest("button[data-pool]"); if (b) { $("pool").value = b.dataset.pool; runCheck(b.dataset.pool); } };
-  } catch { box.innerHTML = `<span class="muted small">Sample pools are unavailable right now; paste any Solana pool address.</span>`; }
+  } catch { box.innerHTML = `<span class="fineprint">Sample pools are unavailable right now; paste any Solana pool address.</span>`; }
 }
 
 function initCheck() {
@@ -341,7 +405,7 @@ async function loadResults() {
     $("results-body").innerHTML = per.map((x) => card(RULES[x.rule_id]?.name || `rule ${x.rule_id}`,
       x.bss === null || x.bss === undefined ? "not evaluable yet" : `BSS ${fx(x.bss)}`,
       `${x.sealed} sealed · ${x.resolved} resolved · ${x.unresolvable} unresolvable<br>shrunk BSS ${fx(x.bss_shrunk)} (w = ${fx(x.w, 2)})`)).join("") +
-      (r.as_of ? card("As of", `<span style="font-size:1rem">${esc(String(r.as_of))}</span>`) : "");
+      (r.as_of ? card("As of", `<span class="as-of">${esc(String(r.as_of))}</span>`) : "");
     $("results").hidden = false;
   } catch { /* the section stays hidden until results exist */ }
 }
@@ -358,7 +422,7 @@ function brier(rows, key) { return rows.reduce((s, x) => s + (x[key] / 10000 - x
 async function loadShadow() {
   let data;
   try { data = await fetchFirst(["data/shadow-spread.json", `${REPO_RAW}/main/ledger/shadow-spread.json`]); }
-  catch { $("shadow-summary").innerHTML = `<p class="muted">Shadow ledger not available.</p>`; return; }
+  catch { $("shadow-summary").innerHTML = `<p class="fineprint">Shadow ledger not available.</p>`; return; }
   const calls = data.calls || [];
   const out = [];
   for (const [id, rule] of Object.entries(RULES)) {
@@ -370,7 +434,7 @@ async function loadShadow() {
     const bsB1 = withB1.length ? brier(withB1, "b1_bps") : null;
     const bss = bsModel !== null && bsB1 > 0 ? 1 - bsModel / bsB1 : null;
     const yes = res.filter((c) => c.outcome === 1).length;
-    out.push(card(rule.name, bss === null ? "–" : `<span class="${bss > 0 ? "good" : "bad"}">BSS ${fx(bss, 2)}</span>`,
+    out.push(card(rule.name, bss === null ? "n/a" : `<span class="${bss > 0 ? "good" : "bad"}">BSS ${fx(bss, 2)}</span>`,
       `${res.length} resolved (${yes} YES) · ${unres} unresolvable<br>Brier ${fx(bsModel)} vs base rate ${fx(bsB1)} on ${withB1.length} calls with B1`));
     void id;
   }
@@ -381,32 +445,62 @@ async function loadShadow() {
 }
 
 function drawShadow(rows) {
-  const cv = $("shadow-chart"); const g = cv.getContext("2d");
+  SHADOW_ROWS = Array.isArray(rows) ? rows : [];
+  const cv = $("shadow-chart");
+  if (!cv) return;
+  const width = Math.max(320, Math.round(cv.getBoundingClientRect().width || 900));
+  const height = Math.max(220, Math.round(Math.min(340, width * 0.34)));
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  cv.width = Math.round(width * dpr);
+  cv.height = Math.round(height * dpr);
+  cv.style.height = `${height}px`;
+  const g = cv.getContext("2d");
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const css = getComputedStyle(document.documentElement);
   const col = (n) => css.getPropertyValue(n).trim();
-  const W = cv.width, H = cv.height, L = 60, R = 20, T = 20, B = 40;
+  const W = width, H = height, L = 48, R = 16, T = 30, B = 40;
   g.clearRect(0, 0, W, H);
-  g.strokeStyle = col("--line"); g.fillStyle = col("--muted"); g.font = "12px system-ui";
+  g.font = "11px 'JetBrains Mono', ui-monospace, monospace";
+  g.strokeStyle = col("--line");
+  g.fillStyle = col("--muted");
   for (let i = 0; i <= 10; i += 2) {
     const x = L + (W - L - R) * i / 10;
     g.beginPath(); g.moveTo(x, T); g.lineTo(x, H - B); g.stroke();
-    g.fillText(`${i * 10}%`, x - 10, H - B + 16);
+    const label = `${i * 10}%`;
+    g.fillText(label, x - g.measureText(label).width / 2, H - B + 16);
   }
-  g.fillText("forecast p(YES)", W / 2 - 40, H - 6);
+  const mid = L + (W - L - R) / 2;
+  g.fillText("forecast p(YES)", mid - g.measureText("forecast p(YES)").width / 2, H - 6);
   const yYes = T + (H - T - B) * 0.25, yNo = T + (H - T - B) * 0.75;
-  g.fillText("YES", 14, yYes + 4); g.fillText("NO", 18, yNo + 4);
-  let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) - 0.5;
-  for (const c of rows) {
-    const x = L + (W - L - R) * (c.p_bps / 10000);
-    const y = (c.outcome === 1 ? yYes : yNo) + rnd() * 50;
-    g.fillStyle = c.rule === "LP_HOLD_1H" ? col("--accent") : col("--warn");
-    g.globalAlpha = 0.8; g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+  g.fillText("YES", 12, yYes + 4);
+  g.fillText("NO", 18, yNo + 4);
+  if (!SHADOW_ROWS.length) {
+    g.fillStyle = col("--muted");
+    const msg = "No resolved shadow calls yet.";
+    g.fillText(msg, (W - g.measureText(msg).width) / 2, (T + H - B) / 2);
+    return;
   }
-  g.fillStyle = col("--accent"); g.fillRect(W - 210, 8, 10, 10); g.fillStyle = col("--muted"); g.fillText("LP_HOLD_1H", W - 195, 17);
-  g.fillStyle = col("--warn"); g.fillRect(W - 110, 8, 10, 10); g.fillStyle = col("--muted"); g.fillText("NO_CRASH_1H", W - 95, 17);
+  let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648) - 0.5;
+  for (const c of SHADOW_ROWS) {
+    const x = L + (W - L - R) * (c.p_bps / 10000);
+    const y = (c.outcome === 1 ? yYes : yNo) + rnd() * Math.min(46, (H - T - B) * 0.16);
+    g.fillStyle = c.rule === "LP_HOLD_1H" ? col("--ink") : col("--warn");
+    g.globalAlpha = 0.75; g.beginPath(); g.arc(x, y, 3.5, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1;
+  }
+  const lx = W - 214;
+  g.fillStyle = col("--ink"); g.fillRect(lx, 9, 8, 8);
+  g.fillStyle = col("--muted"); g.fillText("LP_HOLD_1H", lx + 14, 17);
+  g.fillStyle = col("--warn"); g.fillRect(lx + 108, 9, 8, 8);
+  g.fillStyle = col("--muted"); g.fillText("NO_CRASH_1H", lx + 122, 17);
 }
 
 if (typeof window !== "undefined" && typeof document !== "undefined") {
-  initCheck(); loadLive(); loadResults(); loadShadow();
+  initTheme();
+  initReveal();
+  initCheck();
+  loadLive();
+  loadResults();
+  loadShadow();
+  window.addEventListener("resize", () => drawShadow(SHADOW_ROWS));
 }
 if (typeof module !== "undefined") module.exports = { base58, decodeAgent, decodeCall, liveSkill, DISC };

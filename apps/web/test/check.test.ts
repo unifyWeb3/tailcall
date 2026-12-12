@@ -21,7 +21,7 @@ function roleOf(system: string): "planner" | "analyst" | "skeptic" {
   return "skeptic";
 }
 
-function fakeFetch(opts: { analystP?: [number, number]; missing?: boolean } = {}) {
+function fakeFetch(opts: { analystP?: [number, number]; missing?: boolean; analystStatus?: number; analystErrorBody?: string } = {}) {
   const urls: string[] = [];
   const headers: Record<string, string>[] = [];
   const fn = async (u: string, init?: RequestInit): Promise<Response> => {
@@ -31,6 +31,7 @@ function fakeFetch(opts: { analystP?: [number, number]; missing?: boolean } = {}
     if (url.hostname === "llm.invalid") {
       const body = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
       const role = roleOf(body.messages[0]?.content ?? "");
+      if (role === "analyst" && opts.analystStatus !== undefined) return new Response(opts.analystErrorBody ?? "unauthorized", { status: opts.analystStatus });
       const p = pool();
       const [lp, nc] = opts.analystP ?? [9300, 9400];
       const reply =
@@ -124,6 +125,18 @@ describe("check a pool (synthetic)", () => {
     expect(r.ok).toBe(true);
     expect(r.narrative).toBeNull();
     expect(r.features.length).toBeGreaterThan(10);
+  });
+
+  it("names a short, key-free reason when every analyst call fails", async () => {
+    const f = fakeFetch({ analystStatus: 401, analystErrorBody: `invalid key ${env.LLM_API_KEY}; base ${env.LLM_BASE_URL}; CANARY-REQUEST-BODY` });
+    const r = (await checkPool(POOL, { env, baseRates: rates, fetchFn: f.fn })) as CheckResult;
+    expect(r.status).toBe("evidence_only");
+    expect(r.abstain_reason).toContain("analyst returned no valid answer");
+    expect(r.abstain_reason).toContain("language model request failed: HTTP 401");
+    const body = JSON.stringify(r);
+    expect(body).not.toContain(env.LLM_API_KEY);
+    expect(body).not.toContain(env.LLM_BASE_URL);
+    expect(body).not.toContain("CANARY-REQUEST-BODY");
   });
 
   it("rejects a bad address, a missing key and an unknown pool", async () => {

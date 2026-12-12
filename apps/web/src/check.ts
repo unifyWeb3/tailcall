@@ -113,6 +113,21 @@ function kText(kE4: number): string {
   return (kE4 / 10_000).toFixed(4).replace(/\.?0+$/, "") || "0";
 }
 
+/**
+ * A short, key-free reason from the LLM client's error string. Only the HTTP status and the
+ * client's own transport categories are surfaced: provider response text, the API key, the base
+ * URL and the request body never reach the page.
+ */
+export function llmFailureReason(error: string): string {
+  const http = /^HTTP (\d{3})\b/.exec(error);
+  if (http?.[1] !== undefined) return `language model request failed: HTTP ${http[1]}`;
+  if (error === "timeout") return "language model request failed: timeout";
+  if (error === "aborted") return "language model request failed: aborted";
+  if (error === "response had no message content") return "language model request failed: empty response";
+  if (error.startsWith("network")) return "language model request failed: network or parse failure";
+  return "language model request failed";
+}
+
 /** Shapes the pipeline's card into the response: our own forecast, plus feature values with their sources. */
 export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number): CheckResult {
   const rules: CheckRule[] = RULE_NAMES.map((rule) => {
@@ -197,10 +212,13 @@ export async function checkPool(pool: string, deps: CheckDeps): Promise<CheckRes
     const dexId = scalarAt(doc, "/data/relationships/dex/data/id");
     if (baseId === null) return { ok: false, status: 502, error: "CoinGecko's pool answer has no base token." };
 
+    const analystErrors: string[] = [];
     let llm: LlmClient | null = null;
     try {
       const { config, apiKey: llmKey } = parseLlmConfig(deps.env);
-      llm = new LlmClient(config, llmKey, (u, i) => fetchFn(u, i), realClock);
+      llm = new LlmClient(config, llmKey, (u, i) => fetchFn(u, i), realClock, (x) => {
+        if (x.purpose === "analyst" && x.error !== null) analystErrors.push(x.error);
+      });
     } catch {
       llm = null; // evidence only: the card shows the features and says no forecast was made
     }
@@ -223,7 +241,12 @@ export async function checkPool(pool: string, deps: CheckDeps): Promise<CheckRes
         ...(deps.signal ? { signal: deps.signal } : {}),
       },
     );
-    return toResult(r.card, kE4, b1);
+    let card = r.card;
+    const lastAnalystError = analystErrors[analystErrors.length - 1];
+    if (lastAnalystError !== undefined && card.abstain_reason?.endsWith("analyst returned no valid answer")) {
+      card = { ...card, abstain_reason: `${card.abstain_reason} (${llmFailureReason(lastAnalystError)})` };
+    }
+    return toResult(card, kE4, b1);
   } finally {
     rt.close();
     rmSync(dir, { recursive: true, force: true });

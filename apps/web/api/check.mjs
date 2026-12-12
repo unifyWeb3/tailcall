@@ -27659,6 +27659,15 @@ function endpointOf(name) {
 function kText(kE4) {
   return (kE4 / 1e4).toFixed(4).replace(/\.?0+$/, "") || "0";
 }
+function llmFailureReason(error62) {
+  const http = /^HTTP (\d{3})\b/.exec(error62);
+  if (http?.[1] !== void 0) return `language model request failed: HTTP ${http[1]}`;
+  if (error62 === "timeout") return "language model request failed: timeout";
+  if (error62 === "aborted") return "language model request failed: aborted";
+  if (error62 === "response had no message content") return "language model request failed: empty response";
+  if (error62.startsWith("network")) return "language model request failed: network or parse failure";
+  return "language model request failed";
+}
 function toResult(card, kE4, b1) {
   const rules = RULE_NAMES.map((rule) => {
     const d = card.rules.find((r) => r.rule === rule);
@@ -27732,10 +27741,13 @@ async function checkPool(pool, deps) {
     const baseId = scalarAt(doc, "/data/relationships/base_token/data/id");
     const dexId = scalarAt(doc, "/data/relationships/dex/data/id");
     if (baseId === null) return { ok: false, status: 502, error: "CoinGecko's pool answer has no base token." };
+    const analystErrors = [];
     let llm = null;
     try {
       const { config: config2, apiKey: llmKey } = parseLlmConfig(deps.env);
-      llm = new LlmClient(config2, llmKey, (u, i) => fetchFn(u, i), realClock);
+      llm = new LlmClient(config2, llmKey, (u, i) => fetchFn(u, i), realClock, (x) => {
+        if (x.purpose === "analyst" && x.error !== null) analystErrors.push(x.error);
+      });
     } catch {
       llm = null;
     }
@@ -27758,7 +27770,12 @@ async function checkPool(pool, deps) {
         ...deps.signal ? { signal: deps.signal } : {}
       }
     );
-    return toResult(r.card, kE4, b1);
+    let card = r.card;
+    const lastAnalystError = analystErrors[analystErrors.length - 1];
+    if (lastAnalystError !== void 0 && card.abstain_reason?.endsWith("analyst returned no valid answer")) {
+      card = { ...card, abstain_reason: `${card.abstain_reason} (${llmFailureReason(lastAnalystError)})` };
+    }
+    return toResult(card, kE4, b1);
   } finally {
     rt.close();
     rmSync(dir, { recursive: true, force: true });
