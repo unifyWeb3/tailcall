@@ -384,10 +384,16 @@ function guardrailReceipt(r, ev) {
       clears_policy: x.p_bps !== null && x.p_bps / 100 >= ev.policy.minPct,
       gates: x.decision,
       failures: x.failures,
+      p_bps: x.p_bps,
+      raw_p_bps: x.raw_p_bps,
+      b1_bps: x.b1_bps,
     })),
     calibrationK: Number(r.calibration_k),
     checkedAt: r.generated_at,
     programId: PROGRAM_ID,
+    baseToken: r.base_token,
+    model: r.model,
+    receiptSha256: r.receipt_hash,
   };
 }
 function copyReceipt(r, ev, button) {
@@ -396,7 +402,7 @@ function copyReceipt(r, ev, button) {
     const original = "Copy guardrail JSON";
     button.textContent = "Copied";
     const status = $("copy-status");
-    if (status) status.textContent = "Guardrail JSON copied to the clipboard.";
+    if (status) status.textContent = r.receipt_hash ? `Guardrail JSON copied. Receipt sha256:${r.receipt_hash.slice(0, 10)}…` : "Guardrail JSON copied to the clipboard.";
     setTimeout(() => { if (button.isConnected) button.textContent = original; }, 1600);
   };
   const fail = () => {
@@ -410,6 +416,59 @@ function copyReceipt(r, ev, button) {
   } else {
     fallbackCopy(text, done, fail);
   }
+}
+function shareCardLines(r, ev) {
+  const token = (r.token && (r.token.symbol || r.token.name)) || "Solana pool";
+  return {
+    title: `${token} · ${short(r.pool)}`,
+    rows: r.rules.map((x) => [x.rule, x.p_bps === null ? "none" : `${(x.p_bps / 100).toFixed(1)}%`]),
+    verdict: ev.pass ? `Policy pass at ${ev.policy.label}` : `Swap guardrail blocked at ${ev.policy.label}`,
+    checked: `checked ${String(r.generated_at).slice(0, 16).replace("T", " ")} UTC`,
+    hash: r.receipt_hash ? `receipt sha256:${r.receipt_hash.slice(0, 10)}…` : "",
+  };
+}
+function downloadShareCard(r, ev) {
+  const lines = shareCardLines(r, ev);
+  const c = document.createElement("canvas");
+  c.width = 1200;
+  c.height = 630;
+  const g = c.getContext("2d");
+  if (!g) return;
+  g.fillStyle = "#fafafa";
+  g.fillRect(0, 0, 1200, 630);
+  g.strokeStyle = "#e5e5e5";
+  g.strokeRect(0.5, 0.5, 1199, 629);
+  g.fillStyle = "#111111";
+  g.fillRect(64, 52, 34, 34);
+  g.font = '600 42px "Space Grotesk", sans-serif';
+  g.fillText("Tailcall", 116, 86);
+  g.fillStyle = "#333333";
+  g.font = '500 36px "Inter", sans-serif';
+  g.fillText(lines.title, 64, 176);
+  lines.rows.forEach(([rule, pct], i) => {
+    const y = 300 + i * 118;
+    g.fillStyle = "#6b6b6b";
+    g.font = '500 26px "JetBrains Mono", monospace';
+    g.fillText(rule, 64, y - 52);
+    g.fillStyle = "#111111";
+    g.font = '600 84px "Space Grotesk", sans-serif';
+    g.fillText(pct, 64, y + 28);
+  });
+  g.font = '500 34px "Inter", sans-serif';
+  g.fillStyle = "#333333";
+  g.fillText(lines.verdict, 64, 540);
+  g.fillStyle = "#6b6b6b";
+  g.font = '400 23px "JetBrains Mono", monospace';
+  g.fillText(`tailcall.vercel.app · ${lines.checked}${lines.hash ? ` · ${lines.hash}` : ""}`, 64, 584);
+  g.fillText("Data provided by CoinGecko · On-chain data by GeckoTerminal", 64, 612);
+  c.toBlob((blob) => {
+    if (!blob) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `tailcall-${short(r.pool)}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }, "image/png");
 }
 function fallbackCopy(text, done, fail) {
   const area = document.createElement("textarea");
@@ -444,9 +503,10 @@ function renderActions(r) {
     : `<button type="button" class="btn btn-blocked btn-sm" disabled aria-describedby="policy-verdict">Swap guardrail blocked</button>`;
   box.hidden = false;
   box.innerHTML = `<div class="result-actions-text"><div class="mini-label">Guardrail</div><p>${text}</p></div>
-    <div class="result-action-buttons">${guard}<button type="button" class="btn btn-copy btn-sm" data-copy>Copy guardrail JSON</button></div>
+    <div class="result-action-buttons">${guard}<button type="button" class="btn btn-copy btn-sm" data-copy>Copy guardrail JSON</button><button type="button" class="btn btn-outline btn-sm" data-share>Share card</button></div>
     <span id="copy-status" class="sr-only" aria-live="polite"></span>`;
   box.querySelector("[data-copy]").addEventListener("click", (e) => copyReceipt(r, ev, e.currentTarget));
+  box.querySelector("[data-share]")?.addEventListener("click", () => downloadShareCard(r, ev));
 }
 function renderFeatures(r) {
   const grid = $("result-features").querySelector(".evidence-grid");
@@ -709,4 +769,4 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
   loadShadow();
   window.addEventListener("resize", () => drawShadow(SHADOW_ROWS));
 }
-if (typeof module !== "undefined") module.exports = { base58, decodeAgent, decodeCall, liveSkill, DISC };
+if (typeof module !== "undefined") module.exports = { base58, decodeAgent, decodeCall, liveSkill, DISC, guardrailReceipt, shareCardLines };

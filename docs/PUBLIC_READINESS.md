@@ -153,3 +153,21 @@ After:
   then applies only to ticks run while the repository is still private.
 - Job logs, workflow files and every committed file are public from the flip on; the D63 test and
   section 2 exist for this.
+
+## Submission readiness (moved from the README on 2026-12-12)
+
+State on 2026-12-12, branch `restyle-check-page`.
+
+- [x] `pnpm run ci` passes: secret scan, no-any check, typecheck and the full test suite.
+- [x] `pnpm web:build` regenerates `apps/web/api/check.mjs` from `apps/web/src`.
+- [x] The page is checked at 1440 px and 390 px, light and dark, with a mocked API and no horizontal
+      overflow.
+- [x] The policy bar, guardrail actions, evidence cards and clipboard receipt are exercised in a
+      headless browser; the receipt carries the seven keys listed under "What it does".
+- [x] `CALIBRATION_K=0.1` is set in `.github/workflows/tick.yml`; the check route defaults to the
+      same K.
+- [x] `.env.example` has empty values for both API keys; no secret is tracked.
+- [x] Program upgrade authority revoked on 2026-12-12 (`--final`); the live page shows it as revoked.
+- [ ] The `tick` environment's secrets and variables are set before the first scheduled run.
+- [x] Live page URL added at the top (https://tailcall.vercel.app).
+- [ ] Demo video link added under Demo video.

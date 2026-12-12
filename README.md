@@ -1,92 +1,234 @@
+<div align="center">
+
+<img src="docs/brand/tailcall-hero.jpg" alt="Tailcall's check page: paste a Solana pool address and get two one-hour probabilities" width="760" />
+
 # Tailcall
 
-Tailcall is for Solana DEX traders and trading agents who, before a buy next week, need to know
-whether a new pool's liquidity and price will hold for the next hour, from an AI agent whose every
-past forecast is sealed on Solana before the outcome and can't be deleted.
+[![MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
+![tests](https://img.shields.io/badge/tests-228%20passing-2FA46A)
+![network](https://img.shields.io/badge/network-Solana%20devnet-9945FF)
+![data](https://img.shields.io/badge/data-CoinGecko%20on--chain%20API-8DC63F)
+[![live](https://img.shields.io/badge/live-tailcall.vercel.app-111111)](https://tailcall.vercel.app)
+
+### Will this pool hold for the next hour? **Ask an agent that can't hide its misses.**
+
+Tailcall is for Solana DEX traders and trading agents who, before a buy, need to know whether a new
+pool's liquidity and price will hold for the next hour. It reads the pool through the **CoinGecko
+on-chain API**, returns two calibrated probabilities, and **seals every forecast on Solana before
+its hour begins**, so the track record can't be edited after the fact.
+
+**[ Live app ↗ ](https://tailcall.vercel.app)** · **[ Demo video ↗ ](#demo-video)** · **[ Sealed record ↗ ](https://tailcall.vercel.app/#record)** · **[ Verify it yourself ↗ ](#verify-it-yourself-in-30-seconds)**
 
 Data provided by [CoinGecko](https://www.coingecko.com) (https://www.coingecko.com/en/api/).
-On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com). Tailcall is an independent
-project, not affiliated with or endorsed by CoinGecko.
+On-chain data provided by [GeckoTerminal](https://www.geckoterminal.com). Tailcall is an
+independent project, not affiliated with or endorsed by CoinGecko.
 
-- **Live page:** `<add the Vercel URL>`
-- **Demo video (3 min):** `<add the video link>`
-- **Program (Solana devnet):** [`3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB`](https://explorer.solana.com/address/3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB?cluster=devnet)
+</div>
 
-## What it does
+---
 
-1. **Check a pool.** Paste any Solana pool address on the page. A server function reads the pool
-   from the CoinGecko on-chain API, runs the agent on it and returns two probabilities for the next
-   hour: `LP_HOLD_1H` (liquidity providers remove less than USD 5,000) and `NO_CRASH_1H` (the lowest
-   price stays at or above half of the last complete minute's close). Every number the agent cites
-   is checked against the evidence, and three evidence cards name the CoinGecko endpoint and fetch
-   time behind each value (`apps/web/src/check.ts`, `apps/web/public/app.js`).
-2. **Apply a risk policy.** The result compares both returned probabilities with the threshold you
-   pick: Conservative 75%, Balanced 60%, Speculative 45%. Both rules must clear the threshold and
-   pass their gates. A pass links to the token on Jupiter, the pool on GeckoTerminal and the token
-   on Solscan; a block shows a disabled `Swap guardrail blocked` action. `Copy guardrail JSON`
-   copies a receipt with `pool`, `policy`, `decision`, `rules`, `calibrationK`, `checkedAt` and
-   `programId`.
-3. **See the track record.** Below the check, the page reads every sealed call straight from the
-   Solana program in your browser: wins, losses, pending and unresolvable calls, with a raw-account
-   inspector and Solana Explorer links (`apps/web/public/app.js`). No Tailcall server is involved.
-4. **Seal forecasts.** A worker on GitHub Actions scouts new and trending pools every 13 minutes,
-   forecasts the two rules, and commits a hash of each call to the program before its hour starts.
-   After the hour it reveals the call, resolves the outcome from CoinGecko data and writes it on
-   chain (`apps/worker/src/live/`, `.github/workflows/tick.yml`).
+- [What Tailcall is](#what-tailcall-is)
+- [Demo video](#demo-video)
+- [Screenshots](#screenshots)
+- [How it works](#how-it-works)
+- [Verify it yourself in 30 seconds](#verify-it-yourself-in-30-seconds)
+- [Results](#results)
+- [What's real vs simplified](#whats-real-vs-simplified)
+- [How the CoinGecko API is used](#how-the-coingecko-api-is-used)
+- [How Solana is used](#how-solana-is-used)
+- [Repository layout](#repository-layout)
+- [Run it locally](#run-it-locally)
+- [Data and terms](#data-and-terms)
+- [Lineage](#lineage)
+- [Licence](#licence)
+
+## What Tailcall is
+
+Most AI trading signals can't be checked: a bad call is quietly forgotten and a good one is
+screenshotted. Tailcall answers two narrow questions about a Solana pool and keeps score in public:
+
+- **`LP_HOLD_1H`:** liquidity providers remove less than USD 5,000 in the next hour.
+- **`NO_CRASH_1H`:** the lowest price in the next hour stays at or above half of the last complete
+  minute's close.
+
+What you can do with it:
+
+- **Check a pool.** Paste any Solana pool address. A server function reads the pool from CoinGecko,
+  runs the agent and returns both probabilities. A deterministic verifier checks every number the
+  agent cites against the evidence, and three evidence cards name the CoinGecko endpoint and fetch
+  time behind each value.
+- **Apply a risk policy.** Pick Conservative (75%), Balanced (60%) or Speculative (45%). Both rules
+  must clear the threshold and pass their gates. A pass links to Jupiter, GeckoTerminal and
+  Solscan; a block shows a disabled `Swap guardrail blocked` action. `Copy guardrail JSON` copies a
+  receipt another agent can act on (`pool`, `policy`, `decision`, `rules` with `p_bps`, `raw_p_bps`
+  and `b1_bps` per rule, `calibrationK`, `checkedAt`, `programId`, `baseToken`, `model`,
+  `receiptSha256`). The hash covers the pool, both rules' raw and calibrated probabilities, K, the
+  model and the check time, so anyone can tell whether a receipt was edited after it was issued.
+  `pnpm verify:receipt <file>` (or the JSON on stdin) is keyless and recomputes the calibrated p
+  from raw, B1 and K, the policy decision, and the hash, refusing with every reason found when
+  they do not match. `Share card` downloads a PNG of the same result.
+- **See the track record.** The page reads every sealed call straight from the Solana program in
+  your browser, with wins, losses, pending and unresolvable calls, a raw-account inspector and
+  explorer links. No Tailcall server sits between you and the record.
+
+| | |
+| --- | --- |
+| Program (Solana devnet), upgrade authority **none** | [`3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB`](https://explorer.solana.com/address/3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB?cluster=devnet) |
+| Production agent authority | [`EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD`](https://explorer.solana.com/address/EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD?cluster=devnet) |
+| Rehearsal agent authority (demo key, labelled on the page) | [`5wzEzpDFarqpnxT1mUGh6aapPJumzUJ2dJNQJQ4aC18w`](https://explorer.solana.com/address/5wzEzpDFarqpnxT1mUGh6aapPJumzUJ2dJNQJQ4aC18w?cluster=devnet) |
+| Live app | <https://tailcall.vercel.app> |
+| Sealing worker | [`.github/workflows/tick.yml`](.github/workflows/tick.yml), every 13 minutes |
+| Decision log | [`docs/DECISIONS.md`](docs/DECISIONS.md) |
+| Claims committed before the data | [`docs/CLAIM_LEDGER.md`](docs/CLAIM_LEDGER.md) |
+
+## Demo video
+
+`<add the link: YouTube, and the same file served at https://tailcall.vercel.app/tailcall-demo.mp4>`
+
+A narrated film of three minutes or less: the problem, a live pool check with the policy bar and
+evidence cards, the sealed record and its account inspector, the shadow record and calibration,
+and what the agent does not claim.
 
 ## Screenshots
 
-<!-- 2 to 4 screenshots, required for the submission. Add the files, then replace each line. -->
-1. `<screenshot: the result for a pool: policy bar, both probabilities and the formula line>`
-2. `<screenshot: the three evidence cards with CoinGecko endpoints and fetch times>`
-3. `<screenshot: the sealed-calls scoreboard>`
-4. `<screenshot: the account inspector open on one call>`
+| The check | The sealed record | The shadow record |
+| --- | --- | --- |
+| <img src="docs/brand/tailcall-hero.jpg" alt="The check page: paste a pool address, or try a trending pool" width="260" /> | <img src="docs/brand/track-record.jpg" alt="The sealed record read from Solana, with the revoked upgrade authority" width="260" /> | <img src="docs/brand/shadow-record.jpg" alt="The shadow record: negative skill scores before calibration" width="260" /> |
 
-## Run it locally
+## How it works
 
-Requirements: Node 22 or later and pnpm 10 (`corepack enable`). Nothing below needs a key until the
-live check page.
-
-```sh
-git clone https://github.com/unifyWeb3/tailcall && cd tailcall
-pnpm install
-cp .env.example .env          # placeholders only; .env is git-ignored
-pnpm ci                       # secret scan, no-any check, typecheck, tests; no network
-pnpm verify                   # checks every sealed call against devnet; no key, no funds
+```
+  CoinGecko on-chain API        the agent                      Solana devnet
+  ──────────────────────        ─────────                      ─────────────
+  new and trending pools  ──►   scout (30 min to 24 h old,
+                                liquidity and activity filters)
+  pool, token info,       ──►   features (32 per pool)
+  candles, holders,             analyst (LLM) writes raw p
+  trades, LP events             verifier checks every number
+                                skeptic can veto
+                                p = B1 + 0.1 × (raw − B1)  ──►  commit_call: hash of call + salt
+                                                                 (before t0, bound to the agent key)
+                                ... the hour passes ...
+  candles, LP events      ──►   resolve the outcome        ──►  reveal_call: program re-hashes, refuses a mismatch
+                                                           ──►  resolve_call: outcome written, Brier counted
 ```
 
-`.env.example` has empty values for both API keys and a safe default for `CALIBRATION_K`, so the
-test suite and `pnpm verify` run with the copied file as it is.
+1. **Scout.** Every 13 minutes a GitHub Actions worker reads new and trending Solana pools and keeps
+   those 30 minutes to 24 hours old that pass liquidity and activity filters.
+2. **Gather evidence.** Pool detail, token info and one-minute candles, plus up to four optional
+   endpoints chosen by a planner step.
+3. **Forecast.** An LLM analyst writes p(YES) for each rule. A deterministic verifier checks every
+   number it cites against the evidence, and a skeptic step can veto. An ungrounded forecast is
+   dropped, not sealed.
+4. **Calibrate.** The raw p is shrunk toward the rule's resolved base rate B1 (see [Results](#results)).
+5. **Seal.** The worker commits SHA-256 over the agent's address, the call id, the call bytes and a
+   secret salt, before the hour starts (at most 15 minutes ahead).
+6. **Reveal and resolve.** After the hour the call is revealed, the program recomputes the hash, and
+   the resolver writes the outcome read from CoinGecko liquidity events or candles.
+7. **Score.** `pnpm results` turns chain state into Brier scores against the base rates, with a
+   bootstrap interval. Anyone can recompute it.
 
-Check page and its server function:
+The program has no instruction that closes or edits a call, and its upgrade authority is revoked,
+so a miss stays listed.
 
-```sh
-pnpm web:build                # bundles apps/web/src into apps/web/api/check.mjs
-pnpm web:dev                  # http://localhost:3000, reads .env; no Vercel account needed
+## Verify it yourself in 30 seconds
+
+No clone, no key, no wallet:
+
+```bash
+# The program is immutable: "authority": null in the programdata account
+curl -s https://api.devnet.solana.com -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",{"encoding":"jsonParsed"}]}' | jq -r '.result.value.data.parsed.info.programData' \
+  | xargs -I{} curl -s https://api.devnet.solana.com -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getAccountInfo","params":["{}",{"encoding":"jsonParsed"}]}' | jq '.result.value.data.parsed.info.authority'
+
+# Three trending pools the page offers, read live from CoinGecko by the server function
+curl -s "https://tailcall.vercel.app/api/check?samples=1" | jq -c '.pools'
+
+# A full check on one pool: both rules, raw and calibrated p, K
+curl -s "https://tailcall.vercel.app/api/check?pool=<a Solana pool address>" | jq '{status, calibration_k, rules: [.rules[] | {rule, raw_p_bps, p_bps}]}'
 ```
 
-The live check needs `COINGECKO_API_KEY`; with `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODELS` it
-also writes a forecast, and without them it returns the evidence only. If port 3000 is busy, run
-`PORT=4173 pnpm web:dev`.
+The track record needs no command: open <https://tailcall.vercel.app/#record>. Your browser reads
+the Call and Agent accounts from the public devnet RPC and decodes them itself. Add
+`?rpc=<your devnet RPC>` to the address if the public RPC rate-limits you.
 
-## Deploying the page
+### With a clone
 
-Vercel, project root `apps/web` (Framework Preset: Other). `apps/web/vercel.json` turns off install
-and build, serves `public/` and runs the committed bundle `api/check.mjs` (up to 180 s).
+No key and no funds are needed for the first two.
 
-Set these as server-side environment variables in the Vercel project:
+- `pnpm verify [--ledger <dir>] [--agent <authority>]` reads the program's upgrade authority, then
+  checks every call record in `<dir>/calls` against its Call account on devnet. It derives the call
+  id again, recomputes the commitment from the revealed call bytes and salt, and compares p, the
+  rule, the window, `committed_ts ≤ t0`, the status and the outcome. It checks that
+  `calls_committed` equals the number of Call accounts. Last, it recomputes `results.json` at that
+  file's own `as_of` and compares it byte for byte, along with `results.sha256`.
+- `pnpm results` writes `results.json` from chain state: Brier scores against the B0 and B1
+  baselines, BSS with a seeded bootstrap interval, `w = n / (n + 20)` and `bss_shrunk` beside it,
+  and the claim statuses.
+- `pnpm recheck <call_id>` re-derives one outcome with your own Coingecko key and compares it with
+  the on-chain outcome. It keeps no payload: a temporary directory under a throwaway key, deleted
+  on exit. Without a key it prints `SKIPPED (no key)` and exits 3. `--keyless` covers
+  `NO_CRASH_1H` only.
 
-| Variable | Needed for | Value |
-|---|---|---|
-| `COINGECKO_API_KEY` | every check | your CoinGecko Pro key (secret) |
-| `LLM_BASE_URL` | a forecast | an OpenAI-compatible base URL |
-| `LLM_API_KEY` | a forecast | that provider's key (secret) |
-| `LLM_MODELS` | a forecast | comma-separated fallback chain |
-| `CALIBRATION_K` | explicit calibration | `0.1` (the check route defaults to it) |
+## Results
 
-They are never sent to the browser. Without the three LLM variables the page returns evidence only.
-Run `pnpm web:build` and commit the bundle after changing anything under `packages/` or
-`apps/web/src/`.
+State on 2026-12-12.
+
+| Record | Calls | What it shows |
+| --- | --- | --- |
+| **Production (sealed)** | **0 so far** | The first sealed calls start with the scheduled worker. Every one stays listed, hit or miss |
+| Rehearsal agent (demo key, devnet) | 6 sealed, 5 resolved | The full commit → reveal → resolve path works on chain. Mean Brier 0.388; not part of the record |
+| Shadow mode (no chain writes) | 135, from 2026-12-06 to 2026-12-07 | The raw agent was overconfident and scored below the base rate |
+
+Shadow record, by rule:
+
+| Rule | Resolved (YES) | Brier, agent | Brier, base rate | BSS |
+| --- | --- | --- | --- | --- |
+| `LP_HOLD_1H` | 56 (28) | 0.415 | 0.246 | **−0.68** |
+| `NO_CRASH_1H` | 36 (21) | 0.414 | 0.261 | **−0.59** |
+
+### Calibration
+
+Before sealing, the agent ran in shadow mode on real pools (`ledger/shadow-spread.json`). Its raw
+forecasts were overconfident: on `LP_HOLD_1H` the mean raw p was 93% while 52% of pools held. Its
+Brier skill score against the running base rate (B1) was negative.
+
+Sealed calls therefore shrink the raw p toward B1 (D70, D81, D85):
+
+```
+p = B1 + K × (raw − B1),   K = 0.1
+```
+
+B1 is the YES share of the rule's calls already resolved on chain (5000 bps before any). K is set
+in `.github/workflows/tick.yml`, before the first production call. Replayed on the shadow record:
+
+| Rule | Shadow calls with B1 | BSS, K = 1 (off) | BSS, K = 0.1 |
+|---|---|---|---|
+| `LP_HOLD_1H` | 52 | −0.68 | −0.01 |
+| `NO_CRASH_1H` | 35 | −0.59 | −0.02 |
+
+Calibration removes the overconfidence. It does not show an edge: on the shadow record every K
+above 0 still scores below the base rate. Whether the agent beats B1 is what the sealed record
+will show; `results.json` reports it either way, including a negative score. The check page uses
+the same formula and the same K, with B1 from the shadow record, and prints the formula with each
+answer.
+
+## What's real vs simplified
+
+| Part | Real | Simplified, and why |
+| --- | --- | --- |
+| Market data | Live CoinGecko on-chain API, Pro key, server-side only | Two rules and a one-hour horizon, so the record fills in days, not months |
+| The agent | LLM analyst, deterministic verifier, skeptic veto, calibration, on every check and every sealed call | No measured edge over the base rate yet; calibration removes overconfidence, it does not add skill |
+| The record | Anchor program on Solana devnet; commit before t0, reveal checked by the program, no edit or close instruction, upgrade authority revoked | Devnet, not mainnet: the record proves timing and integrity, not money at risk |
+| Outcomes | Resolved from CoinGecko liquidity events and candles by a separate resolver key | The resolver is ours; `pnpm recheck` lets anyone re-derive an outcome with their own key |
+| The check page | Runs the same agent code and the same K as the sealed worker | Its answers are not sealed; only the worker's calls enter the record |
+| The worker | GitHub Actions cron, every 13 minutes | Scheduled runs can be delayed by GitHub; a missed tick means fewer calls, never an edited one |
+
+### Limitations
+
+- Two rules, one-hour horizon, Solana only, devnet records.
+- The shadow record does not show skill over the base rate.
+- The check page's answer is not sealed and not part of the record.
+- Not financial advice.
 
 ## How the CoinGecko API is used
 
@@ -124,45 +266,81 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
   `mark_unresolvable` (resolver key only). There is no instruction that closes or edits a call.
 - **Commitment:** SHA-256 over the agent's address, the call id, the call bytes and a secret salt
   (docs/HASHING.md), so a commitment can't be copied by another agent.
-- **Upgrade authority:** as of 2026-12-12 the program is still upgradeable (authority
-  `6brreydC3kkG5BYELWYC3vBpFRYQTHd4ha2KEgrBiAFH`). It is revoked before the first production call
-  (D77), and the live worker refuses to start on devnet while it is not. The page reads and shows
-  the current status from chain.
+- **Upgrade authority: none.** Revoked on 2026-12-12 with `solana program set-upgrade-authority
+  --final`, before the first production call (D77). The program's code can no longer change, and
+  the live worker refuses to start on a program that is still upgradeable. The page reads this
+  status from chain on every load, and `pnpm verify --strict` fails if it ever changes.
 - **Production agent:** authority `EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD`. A separate
   rehearsal agent (`5wzEzpDFarqpnxT1mUGh6aapPJumzUJ2dJNQJQ4aC18w`) is labelled as such on the page.
 
-## Calibration
+## Repository layout
 
-Before sealing, the agent ran in shadow mode on real pools (`ledger/shadow-spread.json`). Its raw
-forecasts were overconfident: on `LP_HOLD_1H` the mean raw p was 93% while 52% of pools held. Its
-Brier skill score against the running base rate (B1) was negative.
+| Path | What is in it |
+| --- | --- |
+| `programs/tailcall/` | the Anchor program: `init_agent`, `commit_call`, `reveal_call`, `resolve_call`, `mark_unresolvable`, and its tests |
+| `packages/core/` | rules, call bytes and commitments (JCS, SHA-256, Merkle), outcome resolution, Brier scoring and `results.json` |
+| `packages/data/` | the CoinGecko client (endpoint allow-list, rate limiter, credit guard), the encrypted evidence store and the 24-hour purge |
+| `packages/agent/` | planner, featurizer, LLM analyst, verifier, skeptic, gates and calibration |
+| `packages/chain/` | the devnet program client, sealing, the upgrade-authority check, `verify` and `results` |
+| `apps/worker/` | scout, shadow mode, the live sealing worker, resolver, `recheck` |
+| `apps/web/` | the check page (`public/`) and its server function (`src/`, bundled to `api/check.mjs`) |
+| `ledger/` | key fingerprint, shadow record, sealed call records |
+| `docs/` | decisions, claim ledger, hashing spec, terms, attribution audit, samples |
+| `.github/workflows/` | CI, and `tick.yml`, the sealing worker |
 
-Sealed calls therefore shrink the raw p toward B1 (D70, D81, D85):
+## Run it locally
 
+| Tool | Version |
+| --- | --- |
+| Node | 22 or later |
+| pnpm | 10 (`corepack enable`) |
+| Rust + Anchor | only to rebuild the program (`rust-toolchain.toml`, `Anchor.toml`) |
+
+```sh
+git clone https://github.com/unifyWeb3/tailcall && cd tailcall
+pnpm install
+cp .env.example .env          # placeholders only; .env is git-ignored
+pnpm ci                       # secret scan, no-any check, typecheck, 228 tests; no network
+pnpm verify --strict          # checks every sealed call against devnet; no key, no funds
 ```
-p = B1 + K × (raw − B1),   K = 0.1
+
+`.env.example` has empty values for both API keys and a safe default for `CALIBRATION_K`, so the
+test suite and `pnpm verify` run with the copied file as it is.
+
+### Run the check page
+
+```sh
+pnpm web:build                # bundles apps/web/src into apps/web/api/check.mjs
+pnpm web:dev                  # http://localhost:3000, reads .env; no Vercel account needed
 ```
 
-B1 is the YES share of the rule's calls already resolved on chain (5000 bps before any). K is set
-in `.github/workflows/tick.yml`, before the first production call. Replayed on the shadow record:
+The live check needs `COINGECKO_API_KEY`; with `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODELS` it
+also writes a forecast, and without them it returns the evidence only. If port 3000 is busy, run
+`PORT=4173 pnpm web:dev`.
 
-| Rule | Shadow calls with B1 | BSS, K = 1 (off) | BSS, K = 0.1 |
-|---|---|---|---|
-| `LP_HOLD_1H` | 52 | −0.68 | −0.01 |
-| `NO_CRASH_1H` | 35 | −0.59 | −0.02 |
+### Deploy the page
 
-Calibration removes the overconfidence. It does not show an edge: on the shadow record every K
-above 0 still scores below the base rate. Whether the agent beats B1 is what the sealed record
-will show; `results.json` reports it either way, including a negative score. The check page uses
-the same formula and the same K, with B1 from the shadow record, and prints the formula with each
-answer.
+Vercel, project root `apps/web` (Framework Preset: Other). `apps/web/vercel.json` turns off install
+and build, serves `public/` and runs the committed bundle `api/check.mjs` (up to 180 s). Set these
+as server-side environment variables:
 
-## Limitations
+| Variable | Needed for | Value |
+| --- | --- | --- |
+| `COINGECKO_API_KEY` | every check | your CoinGecko Pro key (secret) |
+| `LLM_BASE_URL` | a forecast | an OpenAI-compatible base URL |
+| `LLM_API_KEY` | a forecast | that provider's key (secret) |
+| `LLM_MODELS` | a forecast | comma-separated fallback chain |
+| `CALIBRATION_K` | explicit calibration | `0.1` (the check route defaults to it) |
 
-- Two rules, one-hour horizon, Solana only, devnet records.
-- The shadow record does not show skill over the base rate; see Calibration.
-- The check page's answer is not sealed and not part of the record.
-- Not financial advice.
+They are never sent to the browser. Run `pnpm web:build` and commit the bundle after changing
+anything under `packages/` or `apps/web/src/`.
+
+### Run the sealing worker
+
+The `tick` environment in GitHub holds the secrets `COINGECKO_API_KEY`, `LLM_API_KEY`,
+`LEDGER_KEY`, `AGENT_SECRET_KEY` and `RESOLVER_SECRET_KEY`, and the variables `LLM_BASE_URL` and
+`LLM_MODELS`. The workflow runs `worker --once` every 13 minutes on `main` and commits ledger state
+to the `tick-state` branch when it changes. Locally: `pnpm worker --once`.
 
 ## Data and terms
 
@@ -228,41 +406,6 @@ is committed to git.
 
 Until the team rules, the stricter reading applies.
 
-## Check it yourself
-
-No key and no funds are needed for the first two.
-
-- `pnpm verify [--ledger <dir>] [--agent <authority>]` reads the program's upgrade authority, then
-  checks every call record in `<dir>/calls` against its Call account on devnet. It derives the call
-  id again, recomputes the commitment from the revealed call bytes and salt, and compares p, the
-  rule, the window, `committed_ts ≤ t0`, the status and the outcome. It checks that
-  `calls_committed` equals the number of Call accounts. Last, it recomputes `results.json` at that
-  file's own `as_of` and compares it byte for byte, along with `results.sha256`.
-- `pnpm results` writes `results.json` from chain state: Brier scores against the B0 and B1
-  baselines, BSS with a seeded bootstrap interval, `w = n / (n + 20)` and `bss_shrunk` beside it,
-  and the claim statuses.
-- `pnpm recheck <call_id>` re-derives one outcome with your own Coingecko key and compares it with
-  the on-chain outcome. It keeps no payload: a temporary directory under a throwaway key, deleted
-  on exit. Without a key it prints `SKIPPED (no key)` and exits 3. `--keyless` covers
-  `NO_CRASH_1H` only.
-
-## Submission readiness
-
-State on 2026-12-12, branch `restyle-check-page`.
-
-- [x] `pnpm run ci` passes: secret scan, no-any check, typecheck and the full test suite.
-- [x] `pnpm web:build` regenerates `apps/web/api/check.mjs` from `apps/web/src`.
-- [x] The page is checked at 1440 px and 390 px, light and dark, with a mocked API and no horizontal
-      overflow.
-- [x] The policy bar, guardrail actions, evidence cards and clipboard receipt are exercised in a
-      headless browser; the receipt carries the seven keys listed under "What it does".
-- [x] `CALIBRATION_K=0.1` is set in `.github/workflows/tick.yml`; the check route defaults to the
-      same K.
-- [x] `.env.example` has empty values for both API keys; no secret is tracked.
-- [ ] Program upgrade authority revoked, and `pnpm verify --strict` reports `none (immutable)`.
-- [ ] The `tick` environment's secrets and variables are set before the first scheduled run.
-- [ ] Live page URL and demo video added at the top; screenshots added under Screenshots.
-
 ## Lineage
 
 Draft, 2026-12-05. Tailcall was started on 2026-12-04 in a new repository. No file or code was
@@ -272,10 +415,12 @@ the CoinGecko API. Each pattern we took, and where it lives here:
 | Source | Pattern | In Tailcall |
 |---|---|---|
 | [commit-reveal-coordination](https://github.com/neromtoobad/commit-reveal-coordination) (Solidity, Pharos testnet) | Commit a hash of a hidden value, reveal it later, and let a contract check that the two match. The committer's address is part of the hash, so a copied commitment cannot be claimed by someone else | Sender-bound commitments over our own call bytes (docs/HASHING.md section 5), checked on chain by our Anchor program `programs/tailcall` (docs/HASHING.md section 10), on Solana devnet as `3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB` |
-| [scrutineer](https://github.com/winsznx/scrutineer) (Python LLM benchmark) | A claim ledger committed before any data, with falsifiers and dated status lines. Honest "failed" results. A decision log. A one-command check that recomputes the results | docs/CLAIM_LEDGER.md and its dated addenda, "not evaluable" results kept rather than dropped, docs/DECISIONS.md. A `verify` command comes later |
+| [scrutineer](https://github.com/winsznx/scrutineer) (Python LLM benchmark) | A claim ledger committed before any data, with falsifiers and dated status lines. Honest "failed" results. A decision log. A one-command check that recomputes the results | docs/CLAIM_LEDGER.md and its dated addenda, "not evaluable" results kept rather than dropped, docs/DECISIONS.md, and `pnpm verify` |
 | [lend402](https://github.com/winsznx/lend402) (Stacks, x402) | A compliance matrix for an x402 seller, a replay guard for settled payments, a spend cap on the paying agent, and a check of the payment's network and asset | Planned for the paid API (M6). Not built yet |
 | Precall (our Solana entry in another hackathon; separate repository, program and keys; no shared code) | Publishing only through gates, and a skeptic step. "Agents that learn from misses" was not adopted | The gates (packages/agent/src/gates.ts), a skeptic step that can veto each rule, and a deterministic verifier of every claim and number |
 | Hindsight (reference project) | Hindsight: a Sui prediction market built for the Tatum x Walrus Total Recall hackathon (Track 01). Tailcall adapts one idea from it: a credibility weight n/(n+20) that shrinks a Brier skill score toward zero when the sample is small. The weight is defined in docs/CLAIM_LEDGER.md, and the scoring script shows it beside each result (`w` and `bss_shrunk` in results.json). No code was copied. | The weight `w = n / (n + 20)` and the Brier skill score against B1 are defined in docs/CLAIM_LEDGER.md section 4 |
+| [Assay](https://github.com/OoJae/assay) (Robinhood Chain valuation-integrity audit) | Byte-verified citations: a claim is published only if re-running the cited call reproduces the exact bytes, and a keyless verifier (`verify:attestation`) checks the served document against the on-chain hash, in the test suite. Incomplete checks refuse rather than guess | The guardrail receipt carries `receiptSha256` over a canonical core, and `pnpm verify:receipt` recomputes calibration, decision and hash and refuses with every reason found (D86). Our sealed calls already take the stronger form: the hash is committed before the hour and checked by the program at reveal |
+| [Netro Pocket](https://github.com/NetrovertHQ/netro-pocket) (Seeker wallet app, same Long Tail hackathon) | Read-only wallet priced by CoinGecko, and shareable cards (a trade or weekly snapshot shared as an image with the app mark) | The check page's `Share card` PNG: pool, both probabilities, the policy verdict, the short receipt hash and the CoinGecko/GeckoTerminal attribution, drawn client-side (D86) |
 
 Precall and Tailcall both commit AI calls on Solana, a week apart. They are separate entries with
 separate code, programs and keys.
