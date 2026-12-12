@@ -6,7 +6,8 @@ Run this audit at the flip (docs/PUBLIC_READINESS.md section 3) and again in the
 (build prompt section 16, step 6), and record the date and commit. List every README claim with
 its file.
 
-Draft 2026-12-06 (commit after `9fae43e`). "Code" means the claim holds by construction there;
+Draft 2026-12-06 (commit after `9fae43e`); updated 2026-12-12 for the check-page restyle.
+"Code" means the claim holds by construction there;
 "test" names the test that checks it. An open status blocks the flip.
 
 | README claim | Code | Test | Status |
@@ -20,7 +21,8 @@ Draft 2026-12-06 (commit after `9fae43e`). "Code" means the claim holds by const
 | Probe store `data/probe/` and live store `data/live/` under the same purge | packages/data/src/purgeStores.ts (called by `pnpm purge`), apps/worker/src/main.ts, apps/worker/src/live/run.ts (every live tick purges through the shadow tick) | packages/data/test/evidence.test.ts "pnpm purge's purgeStores clears payloads older than 24 h in data/, data/probe/ and data/live/…" | ok |
 | Nothing in `data/` is committed | .gitignore | PUBLIC_READINESS section 2 history check | ok |
 | Token names stripped of control characters, never sent to a model | packages/agent/src/untrusted.ts, packages/agent/src/prompts.ts | packages/agent/test/pipeline.test.ts "hostile token text never reaches any model prompt (D55)" | ok |
-| UI and evidence drawer: values next to the attribution; expiry message after 24 h | not built (M5/M6) | none | plan: worded as later; recheck at M6 |
+| Check page: values next to the attribution; evidence cards name the endpoint and fetch time | apps/web/public/app.js `renderFeatures`, apps/web/src/check.ts (temporary store) | browser check with a mocked API (README Submission readiness); no committed browser test | ok for the check page; a stored-card expiry UI is not built |
+| Risk policy and guardrail: 75/60/45% thresholds, pass links, blocked action, receipt keys | apps/web/public/app.js `POLICIES`, `policyEvaluation`, `renderActions`, `guardrailReceipt` | browser check with a mocked API (README Submission readiness); no committed browser test | ok (code) |
 | `ledger/shadow-spread.json` fields; no pool or token | apps/worker/src/report.ts `buildSpreadLedger` | apps/worker/test/shadow.test.ts (D70 raw p and B1 test) | ok |
 | Devnet: commitment over our own bytes; evidence-hash fields zero | packages/core/src/evidence.ts, packages/core/src/config.ts | packages/core/test/core.test.ts "writes zeros unless publishing is enabled" | ok (program itself is M3) |
 | Paid API returns our own fields only; never proxies | packages/core/src/paidApi.ts | packages/core/test/terms.test.ts | ok (API is M6) |

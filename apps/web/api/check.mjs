@@ -27668,7 +27668,7 @@ function llmFailureReason(error62) {
   if (error62.startsWith("network")) return "language model request failed: network or parse failure";
   return "language model request failed";
 }
-function toResult(card, kE4, b1) {
+function toResult(card, kE4, b1, baseToken) {
   const rules = RULE_NAMES.map((rule) => {
     const d = card.rules.find((r) => r.rule === rule);
     const call = card.calls.find((c) => c.rule === rule);
@@ -27687,6 +27687,7 @@ function toResult(card, kE4, b1) {
   return {
     ok: true,
     pool: card.pool,
+    base_token: baseToken,
     dex: card.dex,
     token: card.token_untrusted,
     status: card.status,
@@ -27775,7 +27776,7 @@ async function checkPool(pool, deps) {
     if (lastAnalystError !== void 0 && card.abstain_reason?.endsWith("analyst returned no valid answer")) {
       card = { ...card, abstain_reason: `${card.abstain_reason} (${llmFailureReason(lastAnalystError)})` };
     }
-    return toResult(card, kE4, b1);
+    return toResult(card, kE4, b1, strip(baseId));
   } finally {
     rt.close();
     rmSync(dir, { recursive: true, force: true });

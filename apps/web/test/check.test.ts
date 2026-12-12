@@ -75,6 +75,7 @@ describe("check a pool (synthetic)", () => {
     const r = (await checkPool(POOL, { env, baseRates: rates, fetchFn: f.fn })) as CheckResult;
     expect(r.ok).toBe(true);
     expect(r.calibration_k).toBe("0.1");
+    expect(r.base_token).toBe(MINT);
     expect(r.status).toBe("call");
     const lp = r.rules.find((x) => x.rule === "LP_HOLD_1H");
     const nc = r.rules.find((x) => x.rule === "NO_CRASH_1H");

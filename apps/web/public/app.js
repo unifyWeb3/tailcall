@@ -304,6 +304,196 @@ const RULE_TEXT = {
   LP_HOLD_1H: { title: "Liquidity stays", yes: "LPs remove less than USD 5,000 in the next hour" },
   NO_CRASH_1H: { title: "No crash", yes: "price stays above half of its current level for the next hour" },
 };
+const POLICIES = {
+  conservative: { label: "Conservative", minPct: 75 },
+  balanced: { label: "Balanced", minPct: 60 },
+  speculative: { label: "Speculative", minPct: 45 },
+};
+let policyKey = "balanced";
+let lastCheck = null;
+
+const policyOf = () => POLICIES[policyKey] || POLICIES.balanced;
+const valueOf = (r, name) => r.features.find((f) => f.name === name)?.value ?? null;
+function usdValue(v) {
+  const n = Number(v);
+  if (v === null || v === "" || !Number.isFinite(n)) return "n/a";
+  return n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+function pctValue(v) {
+  const n = Number(v);
+  return v === null || !Number.isFinite(n) ? "n/a" : `${n.toFixed(1)}%`;
+}
+function ageValue(v) {
+  const n = Number(v);
+  if (v === null || !Number.isFinite(n)) return "n/a";
+  const h = Math.floor(n / 60), m = Math.floor(n % 60);
+  return h > 0 ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+}
+function authorityValue(v, revoked) {
+  if (v === null || v === "") return "n/a";
+  return v === "no" || v === "false" ? revoked : "Active";
+}
+const authorityActive = (v) => v !== null && v !== "" && v !== "no" && v !== "false";
+function evidenceSource(r, names) {
+  const seen = new Map();
+  for (const f of r.features) {
+    if (!names.includes(f.name)) continue;
+    for (const e of f.evidence) {
+      const prev = seen.get(e.endpoint);
+      if (!prev || e.fetched_at > prev) seen.set(e.endpoint, e.fetched_at);
+    }
+  }
+  if (!seen.size) return "No CoinGecko endpoint recorded.";
+  return [...seen].map(([endpoint, at]) => `<code>${esc(endpoint)}</code><br>fetched ${esc(at.slice(11, 19))} UTC`).join("<br>");
+}
+function policyEvaluation(r) {
+  const policy = policyOf();
+  const rows = r.rules.map((x) => {
+    const pct = x.p_bps === null ? null : x.p_bps / 100;
+    return { rule: x.rule, pct, clears: pct !== null && pct >= policy.minPct, gates: x.decision === "call" };
+  });
+  const scored = rows.filter((x) => x.pct !== null);
+  const pass = scored.length > 0 && rows.every((x) => x.pct !== null && x.clears && x.gates);
+  return { policy, rows, pass, hasScore: scored.length > 0 };
+}
+function renderPolicy(r) {
+  const ev = policyEvaluation(r);
+  $("policy-summary").textContent = `${ev.policy.label} requires both rules to clear ${ev.policy.minPct.toFixed(1)}% and pass their gates.`;
+  if (!ev.hasScore) {
+    $("policy-verdict").innerHTML = `<span class="verdict-tag idle">NO FORECAST</span><span>No returned probability to compare with this policy.</span>`;
+    return;
+  }
+  const tag = ev.pass ? `<span class="verdict-tag pass">POLICY PASS</span>` : `<span class="verdict-tag block">POLICY BLOCK</span>`;
+  const checks = ev.rows.map((x) => {
+    const cls = x.pct === null || !x.clears ? "below" : !x.gates ? "gated" : "";
+    const compare = x.pct === null ? "no forecast" : `${x.pct.toFixed(1)}% ${x.clears ? "≥" : "<"} ${ev.policy.minPct.toFixed(1)}%`;
+    const gate = x.gates ? "" : " · gates blocked";
+    return `<span class="${cls}">${esc(x.rule)} ${compare}${gate}</span>`;
+  }).join("");
+  $("policy-verdict").innerHTML = `${tag}<span class="policy-checks">${checks}</span>`;
+}
+function guardrailReceipt(r, ev) {
+  return {
+    pool: r.pool,
+    policy: { name: ev.policy.label, threshold_pct: ev.policy.minPct },
+    decision: ev.pass ? "PASS" : "BLOCK",
+    rules: r.rules.map((x) => ({
+      rule: x.rule,
+      p_pct: x.p_bps === null ? null : Number((x.p_bps / 100).toFixed(1)),
+      threshold_pct: ev.policy.minPct,
+      clears_policy: x.p_bps !== null && x.p_bps / 100 >= ev.policy.minPct,
+      gates: x.decision,
+      failures: x.failures,
+    })),
+    calibrationK: Number(r.calibration_k),
+    checkedAt: r.generated_at,
+    programId: PROGRAM_ID,
+  };
+}
+function copyReceipt(r, ev, button) {
+  const text = JSON.stringify(guardrailReceipt(r, ev), null, 2);
+  const done = () => {
+    const original = "Copy guardrail JSON";
+    button.textContent = "Copied";
+    const status = $("copy-status");
+    if (status) status.textContent = "Guardrail JSON copied to the clipboard.";
+    setTimeout(() => { if (button.isConnected) button.textContent = original; }, 1600);
+  };
+  const fail = () => {
+    button.textContent = "Copy failed";
+    const status = $("copy-status");
+    if (status) status.textContent = "The browser refused clipboard access.";
+    setTimeout(() => { if (button.isConnected) button.textContent = "Copy guardrail JSON"; }, 1600);
+  };
+  if (navigator.clipboard?.writeText) {
+    navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done, fail));
+  } else {
+    fallbackCopy(text, done, fail);
+  }
+}
+function fallbackCopy(text, done, fail) {
+  const area = document.createElement("textarea");
+  area.value = text;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.opacity = "0";
+  document.body.appendChild(area);
+  area.select();
+  try { document.execCommand("copy") ? done() : fail(); } catch { fail(); }
+  area.remove();
+}
+function renderActions(r) {
+  const ev = policyEvaluation(r);
+  const box = $("result-actions");
+  const links = [
+    r.base_token ? `<a class="btn btn-outline btn-sm" href="https://jup.ag/tokens/${esc(r.base_token)}" target="_blank" rel="noopener">Open pool on Jupiter</a>` : "",
+    `<a class="btn btn-outline btn-sm" href="https://www.geckoterminal.com/solana/pools/${esc(r.pool)}" target="_blank" rel="noopener">View on GeckoTerminal</a>`,
+    r.base_token ? `<a class="btn btn-outline btn-sm" href="https://solscan.io/token/${esc(r.base_token)}" target="_blank" rel="noopener">View token on Solscan</a>` : "",
+  ].join("");
+  const blocked = ev.rows.filter((x) => x.pct === null || !x.clears || !x.gates);
+  const reason = blocked.map((x) => {
+    if (x.pct === null) return `${x.rule} has no forecast`;
+    if (!x.clears) return `${x.rule} at ${x.pct.toFixed(1)}% is below ${ev.policy.minPct.toFixed(1)}%`;
+    return `${x.rule} is blocked by gates`;
+  }).join("; ");
+  const text = ev.pass
+    ? `<strong>Policy pass at ${ev.policy.label}.</strong> Both returned probabilities clear ${ev.policy.minPct.toFixed(1)}% and passed their gates.`
+    : `<strong>Swap guardrail blocked.</strong> ${esc(reason || "This result has no actionable forecast")}.`;
+  const guard = ev.pass
+    ? links
+    : `<button type="button" class="btn btn-blocked btn-sm" disabled aria-describedby="policy-verdict">Swap guardrail blocked</button>`;
+  box.hidden = false;
+  box.innerHTML = `<div class="result-actions-text"><div class="mini-label">Guardrail</div><p>${text}</p></div>
+    <div class="result-action-buttons">${guard}<button type="button" class="btn btn-copy btn-sm" data-copy>Copy guardrail JSON</button></div>
+    <span id="copy-status" class="sr-only" aria-live="polite"></span>`;
+  box.querySelector("[data-copy]").addEventListener("click", (e) => copyReceipt(r, ev, e.currentTarget));
+}
+function renderFeatures(r) {
+  const grid = $("result-features").querySelector(".evidence-grid");
+  const allAt = r.features.flatMap((f) => f.evidence.map((e) => e.fetched_at)).sort();
+  $("evidence-time").textContent = allAt.length ? `${allAt[allAt.length - 1].slice(11, 19)} UTC` : "n/a";
+  const reserve = valueOf(r, "reserve_usd");
+  const volume = valueOf(r, "volume_h24_usd");
+  const ratio = reserve !== null && volume !== null && Number(reserve) > 0
+    ? `${(Number(volume) / Number(reserve)).toFixed(2)}×`
+    : "n/a";
+  const top10 = valueOf(r, "top10_holders_pct");
+  const mint = valueOf(r, "mint_authority");
+  const freeze = valueOf(r, "freeze_authority");
+  const age = valueOf(r, "age_minutes");
+  const rows = (items) => items.map(([k, v, cls = ""]) => `<div class="evidence-row"><dt>${esc(k)}</dt><dd class="${cls}">${v}</dd></div>`).join("");
+  const calibration = r.rules.map((x) => {
+    const raw = x.raw_p_bps === null ? "n/a" : `${(x.raw_p_bps / 100).toFixed(1)}%`;
+    const p = x.p_bps === null ? "n/a" : `${(x.p_bps / 100).toFixed(1)}%`;
+    return [x.rule, `${raw} → ${p}`];
+  });
+  const b1 = r.rules.map((x) => `${x.rule === "LP_HOLD_1H" ? "LP" : "NC"} ${(x.b1_bps / 100).toFixed(1)}%`).join(" · ");
+  grid.innerHTML = `
+    <article class="evidence-card">
+      <h4>Liquidity &amp; Pool Depth</h4>
+      <dl class="evidence-list">${rows([
+        ["Reserve", usdValue(reserve)],
+        ["24h volume", usdValue(volume)],
+        ["Volume / liquidity", ratio],
+      ])}</dl>
+      <div class="evidence-source">${evidenceSource(r, ["reserve_usd", "volume_h24_usd"])}</div>
+    </article>
+    <article class="evidence-card">
+      <h4>Token &amp; Holder Hygiene</h4>
+      <dl class="evidence-list">${rows([
+        ["Top 10 holders", pctValue(top10), Number(top10) >= 15 ? "warn" : ""],
+        ["Mint authority", authorityValue(mint, "Revoked"), authorityActive(mint) ? "warn" : ""],
+        ["Freeze authority", authorityValue(freeze, "Disabled"), authorityActive(freeze) ? "warn" : ""],
+        ["Pool age", ageValue(age)],
+      ])}</dl>
+      <div class="evidence-source">${evidenceSource(r, ["top10_holders_pct", "mint_authority", "freeze_authority", "age_minutes"])}</div>
+    </article>
+    <article class="evidence-card">
+      <h4>Shrinkage Calibration</h4>
+      <dl class="evidence-list">${rows(calibration)}</dl>
+      <div class="evidence-source">Raw model score to sealed p. B1 ${esc(b1)}. K = ${esc(r.calibration_k)}.<br>computed ${esc(r.generated_at.slice(11, 19))} UTC</div>
+    </article>`;
+}
 
 function resultCard(x, r) {
   const t = RULE_TEXT[x.rule] || { title: x.rule, yes: "YES" };
@@ -330,21 +520,22 @@ function resultCard(x, r) {
 }
 
 function renderCheck(r) {
+  lastCheck = r;
   const sec = $("result"); sec.hidden = false;
+  sec.querySelector(".policy-panel").hidden = false;
+  $("result-features").hidden = false;
   const tok = r.token && (r.token.symbol || r.token.name) ? ` · ${esc(r.token.symbol || "")} ${r.token.name ? `(${esc(r.token.name)})` : ""}` : "";
   $("result-title").innerHTML = `<code>${short(r.pool)}</code>${tok}`;
   const statusText = { call: "The agent would make this call.", no_call: "The agent formed a view but its own gates would not seal it.", evidence_only: "Evidence only: no grounded forecast.", abstain: "The agent abstained." }[r.status] || r.status;
   $("result-status").innerHTML = `${esc(statusText)}${r.abstain_reason ? ` <span class="muted">(${esc(r.abstain_reason)})</span>` : ""} · ${esc(r.dex || "")} · ${esc(r.generated_at.slice(11, 19))} UTC${r.model ? ` · model ${esc(r.model)}` : ""}`;
   $("result-rules").innerHTML = r.rules.map((x) => resultCard(x, r)).join("");
+  renderPolicy(r);
+  renderActions(r);
   const n = r.narrative;
   $("result-narrative").innerHTML = n ? `<div class="narrative-card"><div class="mini-label">Why</div>
     <p class="narrative-summary">${esc(n.summary)}</p>
     <ul class="claims">${n.claims.map((c) => `<li>${esc(c.text)} <span class="fineprint">checked: <code>${esc(c.feature)}</code> = ${esc(c.value)}</span></li>`).join("")}</ul></div>` : "";
-  $("result-features").querySelector("tbody").innerHTML = r.features.map((f) => {
-    const src = f.evidence.map((e) => `<code>${esc(e.endpoint)}</code>`).join("<br>") + (f.formula ? `<br><span class="fineprint">derived: ${esc(f.formula)}</span>` : "");
-    const at = f.evidence.map((e) => esc(e.fetched_at.slice(11, 19))).join("<br>");
-    return `<tr><td><code>${esc(f.name)}</code></td><td class="num">${f.value === null ? "n/a" : esc(f.value)}${f.unit && !["none", "id", "category", "yes/no", "ISO time"].includes(f.unit) ? ` <span class="muted">${esc(f.unit)}</span>` : ""}</td><td>${src}</td><td>${at}</td></tr>`;
-  }).join("");
+  renderFeatures(r);
   sec.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
 }
 
@@ -368,11 +559,17 @@ async function runCheck(pool) {
 }
 
 function showCheckError(msg) {
+  lastCheck = null;
   const sec = $("result"); sec.hidden = false;
+  sec.querySelector(".policy-panel").hidden = true;
+  $("result-features").hidden = true;
   $("result-title").textContent = "Check failed";
   $("result-status").textContent = msg;
   $("result-rules").innerHTML = ""; $("result-narrative").innerHTML = "";
-  $("result-features").querySelector("tbody").innerHTML = "";
+  $("result-actions").hidden = true;
+  $("policy-verdict").innerHTML = `<span class="verdict-tag idle">NO FORECAST</span><span>No returned probability to compare with this policy.</span>`;
+  $("result-features").querySelector(".evidence-grid").innerHTML = "";
+  $("evidence-time").textContent = "n/a";
 }
 
 async function loadSamples() {
@@ -389,6 +586,15 @@ async function loadSamples() {
 
 function initCheck() {
   $("check-form").addEventListener("submit", (e) => { e.preventDefault(); runCheck($("pool").value.trim()); });
+  for (const button of document.querySelectorAll(".seg-btn")) {
+    button.addEventListener("click", () => {
+      if (!POLICIES[button.dataset.policy]) return;
+      policyKey = button.dataset.policy;
+      for (const b of document.querySelectorAll(".seg-btn")) b.setAttribute("aria-pressed", String(b === button));
+      $("policy-summary").textContent = `${policyOf().label} requires both rules to clear ${policyOf().minPct.toFixed(1)}% and pass their gates.`;
+      if (lastCheck) { renderPolicy(lastCheck); renderActions(lastCheck); }
+    });
+  }
   const q = new URLSearchParams(location.search).get("pool");
   if (q && POOL_RE.test(q)) { $("pool").value = q; runCheck(q); }
   loadSamples();

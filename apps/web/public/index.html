@@ -68,17 +68,43 @@
         <h2 id="result-title">Result</h2>
         <p id="result-status" class="result-status"></p>
       </div>
-      <div id="result-rules" class="result-grid"></div>
-      <div id="result-narrative"></div>
-      <details id="result-features" class="evidence">
-        <summary>Evidence: every number the forecast used, with its CoinGecko endpoint</summary>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>Feature</th><th class="num">Value</th><th>Source</th><th>Fetched (UTC)</th></tr></thead>
-            <tbody></tbody>
-          </table>
+
+      <div class="policy-panel">
+        <div class="policy-top">
+          <div class="policy-copy">
+            <div class="mini-label">Risk policy</div>
+            <p id="policy-summary" class="policy-summary">Balanced requires both rules to clear 60.0% and pass their gates.</p>
+          </div>
+          <div class="segmented" role="group" aria-label="Risk policy">
+            <button type="button" class="seg-btn" data-policy="conservative" aria-pressed="false">
+              <span>Conservative</span><span class="seg-threshold">75%</span>
+            </button>
+            <button type="button" class="seg-btn" data-policy="balanced" aria-pressed="true">
+              <span>Balanced</span><span class="seg-threshold">60%</span>
+            </button>
+            <button type="button" class="seg-btn" data-policy="speculative" aria-pressed="false">
+              <span>Speculative</span><span class="seg-threshold">45%</span>
+            </button>
+          </div>
         </div>
-      </details>
+        <div id="policy-verdict" class="policy-verdict" aria-live="polite"></div>
+      </div>
+
+      <div id="result-rules" class="result-grid"></div>
+      <div id="result-actions" class="result-actions" hidden></div>
+      <div id="result-narrative"></div>
+
+      <section id="result-features" class="evidence" aria-labelledby="evidence-title">
+        <div class="evidence-head">
+          <div>
+            <div class="mini-label">Evidence</div>
+            <h3 id="evidence-title">What the forecast used</h3>
+          </div>
+          <p class="fineprint">CoinGecko data fetched <span id="evidence-time">n/a</span></p>
+        </div>
+        <div class="evidence-grid"></div>
+      </section>
+
       <p class="attrib">Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>.
         On-chain data provided by <a href="https://www.geckoterminal.com" target="_blank" rel="noopener">GeckoTerminal</a>.
         Token names come from the token's creator and are shown as written.</p>

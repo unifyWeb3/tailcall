@@ -70,6 +70,8 @@ export interface CheckRule {
 export interface CheckResult {
   readonly ok: true;
   readonly pool: string;
+  /** Base token mint of the pool, from the pool detail the pipeline already fetched. */
+  readonly base_token: string;
   readonly dex: string | null;
   readonly token: { readonly name: string | null; readonly symbol: string | null };
   readonly status: Card["status"];
@@ -129,7 +131,7 @@ export function llmFailureReason(error: string): string {
 }
 
 /** Shapes the pipeline's card into the response: our own forecast, plus feature values with their sources. */
-export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number): CheckResult {
+export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number, baseToken: string): CheckResult {
   const rules: CheckRule[] = RULE_NAMES.map((rule) => {
     const d = card.rules.find((r) => r.rule === rule);
     const call = card.calls.find((c) => c.rule === rule);
@@ -149,6 +151,7 @@ export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number): 
   return {
     ok: true,
     pool: card.pool,
+    base_token: baseToken,
     dex: card.dex,
     token: card.token_untrusted,
     status: card.status,
@@ -246,7 +249,7 @@ export async function checkPool(pool: string, deps: CheckDeps): Promise<CheckRes
     if (lastAnalystError !== undefined && card.abstain_reason?.endsWith("analyst returned no valid answer")) {
       card = { ...card, abstain_reason: `${card.abstain_reason} (${llmFailureReason(lastAnalystError)})` };
     }
-    return toResult(card, kE4, b1);
+    return toResult(card, kE4, b1, strip(baseId));
   } finally {
     rt.close();
     rmSync(dir, { recursive: true, force: true });

@@ -1,7 +1,7 @@
 # Tailcall
 
-Tailcall is for Solana DEX traders and trading agents who need to know, before they buy into a new
-pool, whether its liquidity and price will hold for the next hour, from an AI agent whose every
+Tailcall is for Solana DEX traders and trading agents who, before a buy next week, need to know
+whether a new pool's liquidity and price will hold for the next hour, from an AI agent whose every
 past forecast is sealed on Solana before the outcome and can't be deleted.
 
 Data provided by [CoinGecko](https://www.coingecko.com) (https://www.coingecko.com/en/api/).
@@ -18,35 +18,45 @@ project, not affiliated with or endorsed by CoinGecko.
    from the CoinGecko on-chain API, runs the agent on it and returns two probabilities for the next
    hour: `LP_HOLD_1H` (liquidity providers remove less than USD 5,000) and `NO_CRASH_1H` (the lowest
    price stays at or above half of the last complete minute's close). Every number the agent cites
-   is checked against the evidence, and the page lists each feature with the CoinGecko endpoint it
-   came from and when it was fetched (`apps/web/src/check.ts`).
-2. **See the track record.** Below the check, the page reads every sealed call straight from the
+   is checked against the evidence, and three evidence cards name the CoinGecko endpoint and fetch
+   time behind each value (`apps/web/src/check.ts`, `apps/web/public/app.js`).
+2. **Apply a risk policy.** The result compares both returned probabilities with the threshold you
+   pick: Conservative 75%, Balanced 60%, Speculative 45%. Both rules must clear the threshold and
+   pass their gates. A pass links to the token on Jupiter, the pool on GeckoTerminal and the token
+   on Solscan; a block shows a disabled `Swap guardrail blocked` action. `Copy guardrail JSON`
+   copies a receipt with `pool`, `policy`, `decision`, `rules`, `calibrationK`, `checkedAt` and
+   `programId`.
+3. **See the track record.** Below the check, the page reads every sealed call straight from the
    Solana program in your browser: wins, losses, pending and unresolvable calls, with a raw-account
    inspector and Solana Explorer links (`apps/web/public/app.js`). No Tailcall server is involved.
-3. **Seal forecasts.** A worker on GitHub Actions scouts new and trending pools every 13 minutes,
+4. **Seal forecasts.** A worker on GitHub Actions scouts new and trending pools every 13 minutes,
    forecasts the two rules, and commits a hash of each call to the program before its hour starts.
    After the hour it reveals the call, resolves the outcome from CoinGecko data and writes it on
    chain (`apps/worker/src/live/`, `.github/workflows/tick.yml`).
 
 ## Screenshots
 
-<!-- 2 to 4 screenshots, required for the submission. Suggested: -->
-1. `<screenshot: the check result for a pool, both probabilities and the formula line>`
-2. `<screenshot: the evidence table with CoinGecko endpoints>`
+<!-- 2 to 4 screenshots, required for the submission. Add the files, then replace each line. -->
+1. `<screenshot: the result for a pool: policy bar, both probabilities and the formula line>`
+2. `<screenshot: the three evidence cards with CoinGecko endpoints and fetch times>`
 3. `<screenshot: the sealed-calls scoreboard>`
 4. `<screenshot: the account inspector open on one call>`
 
 ## Run it locally
 
-Requirements: Node 22 or later and pnpm 10 (`corepack enable`).
+Requirements: Node 22 or later and pnpm 10 (`corepack enable`). Nothing below needs a key until the
+live check page.
 
 ```sh
 git clone https://github.com/unifyWeb3/tailcall && cd tailcall
 pnpm install
-cp .env.example .env          # then fill in your own values; .env is git-ignored
-pnpm test                     # the full suite, no network
-pnpm verify                   # checks every sealed call against devnet (no key, no funds)
+cp .env.example .env          # placeholders only; .env is git-ignored
+pnpm ci                       # secret scan, no-any check, typecheck, tests; no network
+pnpm verify                   # checks every sealed call against devnet; no key, no funds
 ```
+
+`.env.example` has empty values for both API keys and a safe default for `CALIBRATION_K`, so the
+test suite and `pnpm verify` run with the copied file as it is.
 
 Check page and its server function:
 
@@ -55,17 +65,28 @@ pnpm web:build                # bundles apps/web/src into apps/web/api/check.mjs
 pnpm web:dev                  # http://localhost:3000, reads .env; no Vercel account needed
 ```
 
-`.env.example` lists every variable with no real values. The check page needs
-`COINGECKO_API_KEY`; with `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODELS` it also writes a forecast,
-and without them it returns the evidence only.
+The live check needs `COINGECKO_API_KEY`; with `LLM_BASE_URL`, `LLM_API_KEY` and `LLM_MODELS` it
+also writes a forecast, and without them it returns the evidence only. If port 3000 is busy, run
+`PORT=4173 pnpm web:dev`.
 
 ## Deploying the page
 
-Vercel, project root `apps/web`. `apps/web/vercel.json` turns off install and build, serves
-`public/` and runs the committed bundle `api/check.mjs` (up to 180 s). Set `COINGECKO_API_KEY`,
-`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODELS` and `CALIBRATION_K=0.1` as server-side environment
-variables. They are never sent to the browser. Run `pnpm web:build` and commit the bundle after
-changing anything under `packages/` or `apps/web/src/`.
+Vercel, project root `apps/web` (Framework Preset: Other). `apps/web/vercel.json` turns off install
+and build, serves `public/` and runs the committed bundle `api/check.mjs` (up to 180 s).
+
+Set these as server-side environment variables in the Vercel project:
+
+| Variable | Needed for | Value |
+|---|---|---|
+| `COINGECKO_API_KEY` | every check | your CoinGecko Pro key (secret) |
+| `LLM_BASE_URL` | a forecast | an OpenAI-compatible base URL |
+| `LLM_API_KEY` | a forecast | that provider's key (secret) |
+| `LLM_MODELS` | a forecast | comma-separated fallback chain |
+| `CALIBRATION_K` | explicit calibration | `0.1` (the check route defaults to it) |
+
+They are never sent to the browser. Without the three LLM variables the page returns evidence only.
+Run `pnpm web:build` and commit the bundle after changing anything under `packages/` or
+`apps/web/src/`.
 
 ## How the CoinGecko API is used
 
@@ -177,8 +198,9 @@ is committed to git.
 ### What we show
 
 - Cards and the check page show Coingecko values only as displayed values next to
-  "Data provided by CoinGecko". The check page fetches them fresh for each request and does not cache them. The evidence drawer shows a value only while the 24 h cache holds it;
-  afterwards it says the evidence expired under the terms.
+  "Data provided by CoinGecko". The check page fetches them fresh for each request, caches nothing,
+  and its evidence cards name the endpoint and fetch time behind each value. Stored evidence is
+  kept for 24 h at most; after that the value is no longer available to show.
 - Token names and symbols are shown as plain text after stripping control characters, and are
   never sent to a model.
 
@@ -223,6 +245,23 @@ No key and no funds are needed for the first two.
   the on-chain outcome. It keeps no payload: a temporary directory under a throwaway key, deleted
   on exit. Without a key it prints `SKIPPED (no key)` and exits 3. `--keyless` covers
   `NO_CRASH_1H` only.
+
+## Submission readiness
+
+State on 2026-12-12, branch `restyle-check-page`.
+
+- [x] `pnpm run ci` passes: secret scan, no-any check, typecheck and the full test suite.
+- [x] `pnpm web:build` regenerates `apps/web/api/check.mjs` from `apps/web/src`.
+- [x] The page is checked at 1440 px and 390 px, light and dark, with a mocked API and no horizontal
+      overflow.
+- [x] The policy bar, guardrail actions, evidence cards and clipboard receipt are exercised in a
+      headless browser; the receipt carries the seven keys listed under "What it does".
+- [x] `CALIBRATION_K=0.1` is set in `.github/workflows/tick.yml`; the check route defaults to the
+      same K.
+- [x] `.env.example` has empty values for both API keys; no secret is tracked.
+- [ ] Program upgrade authority revoked, and `pnpm verify --strict` reports `none (immutable)`.
+- [ ] The `tick` environment's secrets and variables are set before the first scheduled run.
+- [ ] Live page URL and demo video added at the top; screenshots added under Screenshots.
 
 ## Lineage
 
