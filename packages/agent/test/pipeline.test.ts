@@ -98,6 +98,19 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     expect(new Set(requests.map((q) => q.endpoint)).size).toBe(4);
   });
 
+  it("D84: a pasted pool (user_check) passes the source test in shadow but is never sealed in live", async () => {
+    const p = P();
+    const handler = (role: Role) => (role === "planner" ? { requests: [] } : role === "analyst" ? goodAnalyst(p) : noVeto);
+    const shadow = setup(p, handler);
+    const r = await runPipeline({ ...cand(p), source: "user_check" }, shadow.deps);
+    expect(r.card.status).toBe("call");
+    reset();
+    const live = setup(p, handler);
+    const r2 = await runPipeline({ ...cand(p), source: "user_check" }, { ...live.deps, mode: "live" });
+    expect(r2.calls).toHaveLength(0);
+    expect(r2.card.status).toBe("abstain");
+  });
+
   it("first pass ungrounded, regeneration grounded: call made, first-pass rate records the failure", async () => {
     const p = P();
     const { deps, seen } = setup(p, (role, n) => {

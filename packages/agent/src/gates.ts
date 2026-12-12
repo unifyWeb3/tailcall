@@ -22,7 +22,8 @@ export interface GateInput {
   readonly sendAtMs: number;
   readonly t0: number;
   readonly set: EvidenceSet;
-  readonly source: "new_pools" | "trending_pools" | "other";
+  /** "user_check": a pool someone pasted into the check page. Never sealed (D84). */
+  readonly source: "new_pools" | "trending_pools" | "user_check" | "other";
   readonly grounded: boolean;
   readonly verifiedClaims: number;
   /** undefined when the skeptic did not run or failed. */

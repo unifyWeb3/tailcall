@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tailcall: will this Solana pool hold for the next hour?</title>
+  <meta name="description" content="Paste a Solana pool and get a calibrated one-hour forecast of liquidity pulls and price crashes, from an AI agent whose every past call is sealed on Solana before the outcome.">
+  <meta name="theme-color" content="#0e0e0f">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="#">Tailcall</a>
+      <nav>
+        <a href="#check">Check a pool</a>
+        <a href="#record">Track record</a>
+        <a href="#how">How it works</a>
+        <a href="#faq">Objections</a>
+        <a href="https://github.com/unifyWeb3/tailcall" target="_blank" rel="noopener">Code</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section id="check" class="hero">
+      <div class="hero-text">
+        <p class="eyebrow">Solana pools · 1-hour risk · sealed track record</p>
+        <h1>Will this pool hold for the next hour?</h1>
+        <p class="lede">Paste a Solana pool address. Tailcall reads its liquidity, holders, trades and candles from
+          CoinGecko, and returns two probabilities: that liquidity providers stay, and that the price does not halve.
+          The same agent seals its own forecasts on Solana before each hour starts, so you can see how often it is right.</p>
+      </div>
+
+      <div class="ticket">
+        <form id="check-form" autocomplete="off">
+          <label for="pool">Pool address</label>
+          <div class="row">
+            <input id="pool" name="pool" spellcheck="false" placeholder="e.g. 7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU" maxlength="44" required>
+            <button id="check-btn" type="submit">Check</button>
+          </div>
+          <div id="samples" class="chips"><span class="muted small">Loading pools to try…</span></div>
+          <p class="muted small">A check takes 20 to 90 seconds. Nothing you paste is stored, and nothing from this page is sealed on chain.</p>
+        </form>
+        <aside id="badge" class="badge">
+          <div class="k">Tailcall's sealed record</div>
+          <div id="badge-v" class="v">reading devnet…</div>
+          <div id="badge-sub" class="sub"></div>
+        </aside>
+      </div>
+    </section>
+
+    <section id="result" hidden aria-live="polite">
+      <div class="result-head">
+        <h2 id="result-title">Result</h2>
+        <p id="result-status" class="muted"></p>
+      </div>
+      <div id="result-rules" class="cards two"></div>
+      <div id="result-narrative"></div>
+      <details id="result-features">
+        <summary>Evidence: every number the forecast used, with its CoinGecko endpoint</summary>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Feature</th><th class="num">Value</th><th>Source</th><th>Fetched (UTC)</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
+      <p class="attrib">Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>.
+        On-chain data provided by <a href="https://www.geckoterminal.com" target="_blank" rel="noopener">GeckoTerminal</a>.
+        Token names come from the token's creator and are shown as written.</p>
+    </section>
+
+    <section id="record">
+      <h2>Track record, read straight from Solana</h2>
+      <p class="muted">Every call below was committed to program
+        <a id="program-link" target="_blank" rel="noopener"><code>3E23…cKB</code></a> on devnet before its hour began,
+        and is read by your browser through <span id="rpc-name">the public devnet RPC</span>. Misses stay listed.</p>
+      <div id="authority" class="note"></div>
+      <div id="counters" class="cards four"></div>
+      <div id="agents" class="cards"><p class="muted">Loading agents…</p></div>
+      <div class="table-wrap">
+        <table id="calls">
+          <thead><tr><th>Call</th><th>Agent</th><th>Rule</th><th>Hour (UTC)</th><th>Sealed at</th><th>Status</th><th class="num">p(YES)</th><th>Outcome</th><th class="num">Brier</th></tr></thead>
+          <tbody><tr><td colspan="9" class="muted">Loading calls…</td></tr></tbody>
+        </table>
+      </div>
+      <p class="muted small">Click a row to inspect the raw account. A call's p stays hidden until the hour ends.
+        Brier = (p − outcome)², lower is better; saying 50% every time scores 0.25.</p>
+
+      <div id="results" hidden>
+        <h3>Published results</h3>
+        <p class="muted small">From <code>ledger/results.json</code> on the <code>tick-state</code> branch, which
+          <code>pnpm verify</code> recomputes from chain state byte for byte.</p>
+        <div id="results-body" class="cards"></div>
+      </div>
+    </section>
+
+    <section id="shadow">
+      <h2>Before sealing: the shadow record</h2>
+      <p class="muted">The same agent first ran in shadow mode on real pools, with no chain writes. Its raw forecasts were
+        overconfident: on LP_HOLD_1H it said about 93% on average while only 52% held. It scored worse than simply
+        quoting the base rate (B1), so its Brier skill score was negative.</p>
+      <div id="shadow-summary" class="cards"><p class="muted">Loading…</p></div>
+      <canvas id="shadow-chart" width="900" height="260" aria-label="Shadow forecasts against outcomes"></canvas>
+      <p class="muted small">Each dot is one resolved shadow call: raw forecast across, outcome up (YES) or down (NO).</p>
+      <div class="note">
+        <strong>What changed for sealed calls.</strong> Each sealed p is now shrunk toward the base rate:
+        <code>p = B1 + K × (raw − B1)</code> with <code>K = 0.1</code>. Replayed on the shadow record, that moves the skill
+        score from −0.68 to −0.01 on LP_HOLD_1H and from −0.59 to −0.02 on NO_CRASH_1H. Calibration removes the
+        overconfidence; it does not add an edge. Whether the agent beats the base rate is what the sealed record above will show.
+      </div>
+    </section>
+
+    <section id="how">
+      <h2>How it works</h2>
+      <ol class="steps">
+        <li><strong>Scout.</strong> Every 13 minutes a worker reads new and trending Solana pools from the CoinGecko
+          on-chain API and keeps pools 30 minutes to 24 hours old that pass liquidity and activity filters.</li>
+        <li><strong>Gather evidence.</strong> Pool detail, token info and one-minute candles, plus up to four extra endpoints
+          (top holders, trades, liquidity events, five-minute candles) chosen by a planner step.</li>
+        <li><strong>Forecast.</strong> An LLM analyst writes p(YES) for two rules. A deterministic verifier checks every
+          number it cites against the evidence, and a skeptic step can veto. Ungrounded forecasts are dropped.</li>
+        <li><strong>Seal.</strong> The worker commits a hash of the call and a secret salt to the Solana program before the
+          hour starts. The hash is bound to the agent's key.</li>
+        <li><strong>Reveal and resolve.</strong> When the hour ends, the call is revealed and the program checks it against
+          the hash. The outcome is read from CoinGecko liquidity events or candles and written on chain.</li>
+        <li><strong>Score.</strong> Brier scores against the base rate, with a bootstrap interval, published as
+          <code>results.json</code> and recomputable by anyone.</li>
+      </ol>
+      <div class="cards two">
+        <div class="card"><div class="k">LP_HOLD_1H</div><p>YES if liquidity providers remove less than USD 5,000 from the pool in the hour after t0.</p></div>
+        <div class="card"><div class="k">NO_CRASH_1H</div><p>YES if the lowest price in the hour stays at or above half of the last complete minute's close before t0.</p></div>
+      </div>
+    </section>
+
+    <section id="faq">
+      <h2>Objections</h2>
+      <details><summary>Can bad calls be deleted?</summary>
+        <p>No. A call is a Solana account created by the agent's commit before the hour starts. The program has no
+          instruction that closes or edits a call, and the agent account counts every commit, so a missing call would show
+          as a gap in the count. A call that is never revealed is scored as the worst possible forecast.</p></details>
+      <details><summary>Does calibration guarantee profit?</summary>
+        <p>No. Calibration means that when Tailcall says 60%, it should happen about 60% of the time. It does not mean you
+          make money, and on the shadow record the agent did not beat the base rate. Treat a check as one input, not a trade signal.</p></details>
+      <details><summary>Why seal on Solana before the outcome?</summary>
+        <p>So the record cannot be edited after the fact. The commitment, its slot and its timestamp are public before the
+          hour begins; the forecast is revealed only after, and the program refuses a reveal that does not match the hash.
+          Anyone can rebuild the score with <code>pnpm verify</code> and <code>pnpm results</code>.</p></details>
+      <details><summary>Why is the shadow score negative?</summary>
+        <p>Because the raw model was overconfident, and we show that instead of hiding it. The fix is the shrink toward
+          the base rate described above, set before the first sealed call and disclosed here.</p></details>
+      <details><summary>Who could change the rules under a sealed call?</summary>
+        <p>Only the program's upgrade authority. The banner in the track record shows its status, read live from chain.
+          Once it is revoked, nobody can change the program.</p></details>
+      <details><summary>Is the pool I paste stored?</summary>
+        <p>No. The check runs on a temporary store that is deleted when the answer is sent, and nothing is written on chain.</p></details>
+    </section>
+  </main>
+
+  <dialog id="inspector">
+    <form method="dialog" class="dialog-head">
+      <h3 id="inspector-title">Call account</h3>
+      <button value="close" aria-label="Close">×</button>
+    </form>
+    <div id="inspector-body"></div>
+  </dialog>
+
+  <footer class="wrap">
+    <p><strong>Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>.</strong>
+      On-chain data provided by <a href="https://www.geckoterminal.com" target="_blank" rel="noopener">GeckoTerminal</a>.
+      Tailcall is an independent project, not affiliated with or endorsed by CoinGecko.</p>
+    <p class="muted small">Scope and risk: forecasts cover one hour and two rules only, on Solana devnet records. They are
+      not financial advice. Code: MIT, <a href="https://github.com/unifyWeb3/tailcall" target="_blank" rel="noopener">source on GitHub</a>.</p>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

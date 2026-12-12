@@ -1,0 +1,2302 @@
+{
+  "v": 1,
+  "generated_at": "2026-12-07T23:23:36.236Z",
+  "note": "Shadow mode (no chain writes). raw_p_bps is the median of the verifier-passing analyst runs (D57); p_runs are those runs; spread_bps = max - min. p_bps is the sealed p = b1_bps + K * (raw_p_bps - b1_bps) with K = CALIBRATION_K (D70; 1 = off, so p_bps = raw_p_bps). Rows before D70 have no logged B1; their raw p equals p_bps.",
+  "calls": [
+    {
+      "shadow_id": 7,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796528557,
+      "t0": 1796528760,
+      "raw_p_bps": 9200,
+      "b1_bps": null,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 8,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796529471,
+      "t0": 1796529660,
+      "raw_p_bps": 9200,
+      "b1_bps": null,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 9,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796529504,
+      "t0": 1796529720,
+      "raw_p_bps": 8500,
+      "b1_bps": null,
+      "p_bps": 8500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        8500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 10,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796529513,
+      "t0": 1796529720,
+      "raw_p_bps": 9900,
+      "b1_bps": null,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 11,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796529513,
+      "t0": 1796529720,
+      "raw_p_bps": 9900,
+      "b1_bps": null,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 12,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796530062,
+      "t0": 1796530260,
+      "raw_p_bps": 8200,
+      "b1_bps": 5000,
+      "p_bps": 8200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        8200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 13,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796531266,
+      "t0": 1796531460,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 14,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796531266,
+      "t0": 1796531460,
+      "raw_p_bps": 7800,
+      "b1_bps": 5000,
+      "p_bps": 7800,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        7800
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 15,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796531552,
+      "t0": 1796531760,
+      "raw_p_bps": 9900,
+      "b1_bps": 5000,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 16,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796531663,
+      "t0": 1796531880,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 17,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796531697,
+      "t0": 1796531880,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 18,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796531697,
+      "t0": 1796531880,
+      "raw_p_bps": 6500,
+      "b1_bps": 5000,
+      "p_bps": 6500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        6500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 19,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796531959,
+      "t0": 1796532180,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 20,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796531959,
+      "t0": 1796532180,
+      "raw_p_bps": 6500,
+      "b1_bps": 5000,
+      "p_bps": 6500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        6500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 21,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796531971,
+      "t0": 1796532180,
+      "raw_p_bps": 9500,
+      "b1_bps": 5000,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 22,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796531971,
+      "t0": 1796532180,
+      "raw_p_bps": 9900,
+      "b1_bps": 5000,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 23,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796532753,
+      "t0": 1796532960,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 24,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796533036,
+      "t0": 1796533260,
+      "raw_p_bps": 9200,
+      "b1_bps": 9900,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 25,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796533036,
+      "t0": 1796533260,
+      "raw_p_bps": 6500,
+      "b1_bps": 5000,
+      "p_bps": 6500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        6500
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "NO_DATA"
+    },
+    {
+      "shadow_id": 26,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796533319,
+      "t0": 1796533500,
+      "raw_p_bps": 9200,
+      "b1_bps": 9900,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 27,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796533319,
+      "t0": 1796533500,
+      "raw_p_bps": 8500,
+      "b1_bps": 5000,
+      "p_bps": 8500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        8500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 28,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796582114,
+      "t0": 1796582340,
+      "raw_p_bps": 9900,
+      "b1_bps": 5000,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 29,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796582114,
+      "t0": 1796582340,
+      "raw_p_bps": 9900,
+      "b1_bps": 6667,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 30,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796584364,
+      "t0": 1796584560,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 31,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796584364,
+      "t0": 1796584560,
+      "raw_p_bps": 2500,
+      "b1_bps": 6667,
+      "p_bps": 2500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        2500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 32,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796588248,
+      "t0": 1796588460,
+      "raw_p_bps": 9000,
+      "b1_bps": 5714,
+      "p_bps": 9000,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9000
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 33,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796592377,
+      "t0": 1796592600,
+      "raw_p_bps": 9200,
+      "b1_bps": 5625,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 34,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796592377,
+      "t0": 1796592600,
+      "raw_p_bps": 1200,
+      "b1_bps": 6250,
+      "p_bps": 1200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        1200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 35,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796594159,
+      "t0": 1796594340,
+      "raw_p_bps": 9200,
+      "b1_bps": 5625,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 36,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796594494,
+      "t0": 1796594700,
+      "raw_p_bps": 9200,
+      "b1_bps": 5625,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 37,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796594494,
+      "t0": 1796594700,
+      "raw_p_bps": 2500,
+      "b1_bps": 6667,
+      "p_bps": 2500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        2500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 38,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796595954,
+      "t0": 1796596140,
+      "raw_p_bps": 9200,
+      "b1_bps": 5625,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 39,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796595954,
+      "t0": 1796596140,
+      "raw_p_bps": 7000,
+      "b1_bps": 6667,
+      "p_bps": 7000,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        7000
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 40,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796596523,
+      "t0": 1796596740,
+      "raw_p_bps": 9900,
+      "b1_bps": 5625,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 41,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796596523,
+      "t0": 1796596740,
+      "raw_p_bps": 9900,
+      "b1_bps": 6667,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 42,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796596870,
+      "t0": 1796597100,
+      "raw_p_bps": 7200,
+      "b1_bps": 5294,
+      "p_bps": 7200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        7200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 43,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796596887,
+      "t0": 1796597100,
+      "raw_p_bps": 9900,
+      "b1_bps": 5294,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 44,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796596887,
+      "t0": 1796597100,
+      "raw_p_bps": 9900,
+      "b1_bps": 6000,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "NO_DATA"
+    },
+    {
+      "shadow_id": 45,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796597163,
+      "t0": 1796597400,
+      "raw_p_bps": 9200,
+      "b1_bps": 5294,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 46,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796597163,
+      "t0": 1796597400,
+      "raw_p_bps": 1200,
+      "b1_bps": 6000,
+      "p_bps": 1200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        1200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 47,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796597769,
+      "t0": 1796598000,
+      "raw_p_bps": 9500,
+      "b1_bps": 5294,
+      "p_bps": 9500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 48,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796597769,
+      "t0": 1796598000,
+      "raw_p_bps": 2500,
+      "b1_bps": 6000,
+      "p_bps": 2500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        2500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 49,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796598970,
+      "t0": 1796599200,
+      "raw_p_bps": 9200,
+      "b1_bps": 5263,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 50,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796599585,
+      "t0": 1796599800,
+      "raw_p_bps": 9200,
+      "b1_bps": 5263,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 51,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796599585,
+      "t0": 1796599800,
+      "raw_p_bps": 7600,
+      "b1_bps": 6364,
+      "p_bps": 7600,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        7600
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 52,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796600743,
+      "t0": 1796600940,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 53,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796601042,
+      "t0": 1796601240,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 54,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796601072,
+      "t0": 1796601300,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 55,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796601072,
+      "t0": 1796601300,
+      "raw_p_bps": 6500,
+      "b1_bps": 6154,
+      "p_bps": 6500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        6500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 56,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796601091,
+      "t0": 1796601300,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 57,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796601091,
+      "t0": 1796601300,
+      "raw_p_bps": 7200,
+      "b1_bps": 6154,
+      "p_bps": 7200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        7200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 58,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796601943,
+      "t0": 1796602140,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 59,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796602837,
+      "t0": 1796603040,
+      "raw_p_bps": 9500,
+      "b1_bps": 4800,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 60,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796602837,
+      "t0": 1796603040,
+      "raw_p_bps": 9800,
+      "b1_bps": 6667,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 61,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796603451,
+      "t0": 1796603640,
+      "raw_p_bps": 9300,
+      "b1_bps": 5000,
+      "p_bps": 9300,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9300
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 62,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796603464,
+      "t0": 1796603700,
+      "raw_p_bps": 9900,
+      "b1_bps": 5000,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 63,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796604061,
+      "t0": 1796604300,
+      "raw_p_bps": 9200,
+      "b1_bps": 4815,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 64,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796604333,
+      "t0": 1796604540,
+      "raw_p_bps": 9200,
+      "b1_bps": 4815,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 65,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796604333,
+      "t0": 1796604540,
+      "raw_p_bps": 6500,
+      "b1_bps": 6875,
+      "p_bps": 6500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        6500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 66,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796604932,
+      "t0": 1796605140,
+      "raw_p_bps": 9200,
+      "b1_bps": 4815,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 67,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796604932,
+      "t0": 1796605140,
+      "raw_p_bps": 1800,
+      "b1_bps": 6875,
+      "p_bps": 1800,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        1800
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 68,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796605248,
+      "t0": 1796605440,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 69,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796605248,
+      "t0": 1796605440,
+      "raw_p_bps": 2500,
+      "b1_bps": 6875,
+      "p_bps": 2500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        2500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 70,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796606742,
+      "t0": 1796606940,
+      "raw_p_bps": 9500,
+      "b1_bps": 5313,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 71,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796606742,
+      "t0": 1796606940,
+      "raw_p_bps": 9800,
+      "b1_bps": 6667,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 72,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796607060,
+      "t0": 1796607240,
+      "raw_p_bps": 9200,
+      "b1_bps": 5313,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 73,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796607060,
+      "t0": 1796607240,
+      "raw_p_bps": 6100,
+      "b1_bps": 6667,
+      "p_bps": 6100,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        6100
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 74,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796607359,
+      "t0": 1796607540,
+      "raw_p_bps": 9700,
+      "b1_bps": 5152,
+      "p_bps": 9700,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9700
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 75,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796607387,
+      "t0": 1796607600,
+      "raw_p_bps": 9200,
+      "b1_bps": 5152,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 76,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796607387,
+      "t0": 1796607600,
+      "raw_p_bps": 1800,
+      "b1_bps": 6316,
+      "p_bps": 1800,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        1800
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 77,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796607403,
+      "t0": 1796607600,
+      "raw_p_bps": 9900,
+      "b1_bps": 5152,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 78,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796607403,
+      "t0": 1796607600,
+      "raw_p_bps": 9900,
+      "b1_bps": 6316,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 79,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796607944,
+      "t0": 1796608140,
+      "raw_p_bps": 9200,
+      "b1_bps": 5429,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 80,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796607944,
+      "t0": 1796608140,
+      "raw_p_bps": 7200,
+      "b1_bps": 6316,
+      "p_bps": 7200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        7200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 81,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796610946,
+      "t0": 1796611140,
+      "raw_p_bps": 8500,
+      "b1_bps": 5385,
+      "p_bps": 8500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        8500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 82,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796611239,
+      "t0": 1796611440,
+      "raw_p_bps": 9500,
+      "b1_bps": 5500,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 83,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796611239,
+      "t0": 1796611440,
+      "raw_p_bps": 9800,
+      "b1_bps": 5652,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 84,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796612134,
+      "t0": 1796612340,
+      "raw_p_bps": 9200,
+      "b1_bps": 5455,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 85,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796612134,
+      "t0": 1796612340,
+      "raw_p_bps": 1200,
+      "b1_bps": 5769,
+      "p_bps": 1200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        1200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 86,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796612745,
+      "t0": 1796612940,
+      "raw_p_bps": 9700,
+      "b1_bps": 5333,
+      "p_bps": 9700,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9700
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 87,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796612745,
+      "t0": 1796612940,
+      "raw_p_bps": 8500,
+      "b1_bps": 5926,
+      "p_bps": 8500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        8500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 88,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796615758,
+      "t0": 1796615940,
+      "raw_p_bps": 9200,
+      "b1_bps": 5532,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 89,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796615758,
+      "t0": 1796615940,
+      "raw_p_bps": 1800,
+      "b1_bps": 6071,
+      "p_bps": 1800,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        1800
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 90,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796615775,
+      "t0": 1796616000,
+      "raw_p_bps": 9900,
+      "b1_bps": 5532,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 91,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796615775,
+      "t0": 1796616000,
+      "raw_p_bps": 9900,
+      "b1_bps": 6071,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 92,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796616040,
+      "t0": 1796616240,
+      "raw_p_bps": 9200,
+      "b1_bps": 5532,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 93,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796617274,
+      "t0": 1796617500,
+      "raw_p_bps": 9200,
+      "b1_bps": 5510,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 94,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796617274,
+      "t0": 1796617500,
+      "raw_p_bps": 1200,
+      "b1_bps": 6333,
+      "p_bps": 1200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        1200
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 95,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796618153,
+      "t0": 1796618340,
+      "raw_p_bps": 9500,
+      "b1_bps": 5510,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 96,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796618167,
+      "t0": 1796618400,
+      "raw_p_bps": 9500,
+      "b1_bps": 5510,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 97,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796618167,
+      "t0": 1796618400,
+      "raw_p_bps": 9800,
+      "b1_bps": 6333,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 98,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796618429,
+      "t0": 1796618640,
+      "raw_p_bps": 9500,
+      "b1_bps": 5510,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 99,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796618429,
+      "t0": 1796618640,
+      "raw_p_bps": 9800,
+      "b1_bps": 6333,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 100,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796618441,
+      "t0": 1796618640,
+      "raw_p_bps": 9500,
+      "b1_bps": 5510,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 101,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796618441,
+      "t0": 1796618640,
+      "raw_p_bps": 9800,
+      "b1_bps": 6333,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 102,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796618740,
+      "t0": 1796618940,
+      "raw_p_bps": 9500,
+      "b1_bps": 5510,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 103,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796618740,
+      "t0": 1796618940,
+      "raw_p_bps": 9800,
+      "b1_bps": 6333,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 104,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796619363,
+      "t0": 1796619600,
+      "raw_p_bps": 9900,
+      "b1_bps": 5510,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 105,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796619363,
+      "t0": 1796619600,
+      "raw_p_bps": 9900,
+      "b1_bps": 6333,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 106,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796620528,
+      "t0": 1796620740,
+      "raw_p_bps": 9900,
+      "b1_bps": 5192,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 107,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796620528,
+      "t0": 1796620740,
+      "raw_p_bps": 9900,
+      "b1_bps": 5938,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 108,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796620562,
+      "t0": 1796620800,
+      "raw_p_bps": 9200,
+      "b1_bps": 5192,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 109,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796620562,
+      "t0": 1796620800,
+      "raw_p_bps": 6500,
+      "b1_bps": 5938,
+      "p_bps": 6500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        6500
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 110,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796620851,
+      "t0": 1796621040,
+      "raw_p_bps": 9200,
+      "b1_bps": 5192,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 111,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796620851,
+      "t0": 1796621040,
+      "raw_p_bps": 1200,
+      "b1_bps": 5938,
+      "p_bps": 1200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        1200
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 112,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796621143,
+      "t0": 1796621340,
+      "raw_p_bps": 9200,
+      "b1_bps": 5192,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 113,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796621143,
+      "t0": 1796621340,
+      "raw_p_bps": 6500,
+      "b1_bps": 5938,
+      "p_bps": 6500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        6500
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 114,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796621461,
+      "t0": 1796621700,
+      "raw_p_bps": 9200,
+      "b1_bps": 5192,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "UNRESOLVABLE",
+      "outcome": null,
+      "code": "API"
+    },
+    {
+      "shadow_id": 115,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796655318,
+      "t0": 1796655540,
+      "raw_p_bps": 9500,
+      "b1_bps": 5192,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 116,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796655318,
+      "t0": 1796655540,
+      "raw_p_bps": 9800,
+      "b1_bps": 5938,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 117,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796655348,
+      "t0": 1796655540,
+      "raw_p_bps": 9500,
+      "b1_bps": 5192,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 118,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796655348,
+      "t0": 1796655540,
+      "raw_p_bps": 9800,
+      "b1_bps": 5938,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 119,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796655527,
+      "t0": 1796655720,
+      "raw_p_bps": 9900,
+      "b1_bps": 5192,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 120,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796655527,
+      "t0": 1796655720,
+      "raw_p_bps": 9900,
+      "b1_bps": 5938,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 121,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796668694,
+      "t0": 1796668920,
+      "raw_p_bps": 9500,
+      "b1_bps": 4909,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 1,
+      "code": null
+    },
+    {
+      "shadow_id": 122,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796668694,
+      "t0": 1796668920,
+      "raw_p_bps": 9800,
+      "b1_bps": 6000,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "RESOLVED",
+      "outcome": 0,
+      "code": null
+    },
+    {
+      "shadow_id": 123,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796682201,
+      "t0": 1796682420,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 124,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796682201,
+      "t0": 1796682420,
+      "raw_p_bps": 1200,
+      "b1_bps": 5833,
+      "p_bps": 1200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        1200
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 125,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796682244,
+      "t0": 1796682480,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 126,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796682244,
+      "t0": 1796682480,
+      "raw_p_bps": 6500,
+      "b1_bps": 5833,
+      "p_bps": 6500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        6500
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 127,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796682255,
+      "t0": 1796682480,
+      "raw_p_bps": 9500,
+      "b1_bps": 5000,
+      "p_bps": 9500,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9500
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 128,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796682255,
+      "t0": 1796682480,
+      "raw_p_bps": 9800,
+      "b1_bps": 5833,
+      "p_bps": 9800,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9800
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 129,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796682492,
+      "t0": 1796682720,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 130,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796682492,
+      "t0": 1796682720,
+      "raw_p_bps": 7800,
+      "b1_bps": 5833,
+      "p_bps": 7800,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        7800
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 131,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796682535,
+      "t0": 1796682720,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 132,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796683397,
+      "t0": 1796683620,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 133,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796683397,
+      "t0": 1796683620,
+      "raw_p_bps": 8100,
+      "b1_bps": 5833,
+      "p_bps": 8100,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        8100
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 134,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796685211,
+      "t0": 1796685420,
+      "raw_p_bps": 9700,
+      "b1_bps": 5000,
+      "p_bps": 9700,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9700
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 135,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796685211,
+      "t0": 1796685420,
+      "raw_p_bps": 8500,
+      "b1_bps": 5833,
+      "p_bps": 8500,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        8500
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 136,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796685249,
+      "t0": 1796685480,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 137,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796685505,
+      "t0": 1796685720,
+      "raw_p_bps": 9300,
+      "b1_bps": 5000,
+      "p_bps": 9300,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9300
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 138,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796685505,
+      "t0": 1796685720,
+      "raw_p_bps": 1200,
+      "b1_bps": 5833,
+      "p_bps": 1200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        1200
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 139,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796685802,
+      "t0": 1796686020,
+      "raw_p_bps": 9200,
+      "b1_bps": 5000,
+      "p_bps": 9200,
+      "model": "minimaxai/minimax-m3.1-flash",
+      "p_runs": [
+        9200
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 140,
+      "rule": "LP_HOLD_1H",
+      "decided_at": 1796685816,
+      "t0": 1796686020,
+      "raw_p_bps": 9900,
+      "b1_bps": 5000,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    },
+    {
+      "shadow_id": 141,
+      "rule": "NO_CRASH_1H",
+      "decided_at": 1796685816,
+      "t0": 1796686020,
+      "raw_p_bps": 9900,
+      "b1_bps": 5833,
+      "p_bps": 9900,
+      "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+      "p_runs": [
+        9900
+      ],
+      "spread_bps": 0,
+      "status": "OPEN",
+      "outcome": null,
+      "code": null
+    }
+  ]
+}

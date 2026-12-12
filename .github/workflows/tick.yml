@@ -57,6 +57,8 @@ jobs:
           RESOLVER_SECRET_KEY: ${{ secrets.RESOLVER_SECRET_KEY }}
           LLM_BASE_URL: ${{ vars.LLM_BASE_URL }}
           LLM_MODELS: ${{ vars.LLM_MODELS }}
+          # D85: sealed p = B1 + 0.1 * (raw - B1). Set here, in the repository, so the value is public.
+          CALIBRATION_K: "0.1"
           CG_PROVIDER: key
           SOLANA_RPC_URL: https://api.devnet.solana.com
           TICK_STATE_DIR: ${{ github.workspace }}/state
