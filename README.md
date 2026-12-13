@@ -5,7 +5,7 @@
 # Tailcall
 
 [![MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
-![tests](https://img.shields.io/badge/tests-228%20passing-2FA46A)
+![tests](https://img.shields.io/badge/tests-244%20passing-2FA46A)
 ![network](https://img.shields.io/badge/network-Solana%20devnet-9945FF)
 ![data](https://img.shields.io/badge/data-CoinGecko%20on--chain%20API-8DC63F)
 [![live](https://img.shields.io/badge/live-tailcall.vercel.app-111111)](https://tailcall.vercel.app)
@@ -27,6 +27,7 @@ independent project, not affiliated with or endorsed by CoinGecko.
 
 ---
 
+- [For judges](#for-judges)
 - [What Tailcall is](#what-tailcall-is)
 - [Demo video](#demo-video)
 - [Screenshots](#screenshots)
@@ -39,8 +40,23 @@ independent project, not affiliated with or endorsed by CoinGecko.
 - [Repository layout](#repository-layout)
 - [Run it locally](#run-it-locally)
 - [Data and terms](#data-and-terms)
-- [Lineage](#lineage)
 - [Licence](#licence)
+
+## For judges
+
+| You want to | Do this |
+| --- | --- |
+| See it work in under a minute | Open <https://tailcall.vercel.app>, pick a sample pool, press Check |
+| See the sealed record | <https://tailcall.vercel.app/#record>: every call, read from Solana devnet in your browser |
+| Verify a result without trusting us | Press `Copy guardrail JSON`, save it, run `node scripts/verify-receipt.mjs receipt.json` |
+| Re-derive the record from the chain | `pnpm verify --strict` (no key, no funds) |
+| Run the tests | `SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci` |
+| Call it from an agent | [`apps/web/public/llms.txt`](apps/web/public/llms.txt), served at <https://tailcall.vercel.app/llms.txt> |
+| Watch the 3-minute story | [Demo video](#demo-video) |
+
+A three-minute path: check a pool and flip the risk policy; copy the receipt and verify it; open
+the sealed record and the program on the explorer; read the shadow record and the calibration
+table under [Results](#results).
 
 ## What Tailcall is
 
@@ -87,7 +103,7 @@ What you can do with it:
 [served MP4](https://tailcall.vercel.app/tailcall-demo.mp4) (same file as
 `apps/web/public/tailcall-demo.mp4` in this repo, SHA-256
 `958ba5bc4f791456a02ca12992520c165c296e971e7b4901c5469c108eb84e33`; captions:
-`tailcall-demo.srt` beside the master in the film project). 1920×1080, 30 fps, H.264 and AAC;
+[`tailcall-demo.srt`](apps/web/public/tailcall-demo.srt)). 1920×1080, 30 fps, H.264 and AAC;
 voice at −16 LUFS integrated.
 
 A narrated film of three minutes or less: the problem, a live pool check with the policy bar and
@@ -290,7 +306,7 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
 | `apps/worker/` | scout, shadow mode, the live sealing worker, resolver, `recheck` |
 | `apps/web/` | the check page (`public/`) and its server function (`src/`, bundled to `api/check.mjs`) |
 | `ledger/` | key fingerprint, shadow record, sealed call records |
-| `docs/` | decisions, claim ledger, hashing spec, terms, attribution audit, samples |
+| `docs/` | decisions, claim ledger, hashing spec, terms, samples |
 | `.github/workflows/` | CI, and `tick.yml`, the sealing worker |
 
 ## Run it locally
@@ -305,12 +321,14 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
 git clone https://github.com/unifyWeb3/tailcall && cd tailcall
 pnpm install
 cp .env.example .env          # placeholders only; .env is git-ignored
-pnpm ci                       # secret scan, no-any check, typecheck, 228 tests; no network
+SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 244 tests; no network
 pnpm verify --strict          # checks every sealed call against devnet; no key, no funds
 ```
 
 `.env.example` has empty values for both API keys and a safe default for `CALIBRATION_K`, so the
-test suite and `pnpm verify` run with the copied file as it is.
+test suite and `pnpm verify` run with the copied file as it is. The secret scan checks your real
+keys when `.env` holds them and refuses to run with none, so a fresh clone sets
+`SECRET_SCAN_ALLOW_NO_VALUES=1` (pattern checks still run).
 
 ### Run the check page
 
@@ -410,23 +428,6 @@ is committed to git.
    docs as counts.
 
 Until the team rules, the stricter reading applies.
-
-## Lineage
-
-Draft, 2026-12-05. Tailcall was started on 2026-12-04 in a new repository. No file or code was
-copied from earlier projects: they gave us patterns, which we rewrote from scratch for Solana and
-the CoinGecko API. Each pattern we took, and where it lives here:
-
-| Source | Pattern | In Tailcall |
-|---|---|---|
-| [commit-reveal-coordination](https://github.com/neromtoobad/commit-reveal-coordination) (Solidity, Pharos testnet) | Commit a hash of a hidden value, reveal it later, and let a contract check that the two match. The committer's address is part of the hash, so a copied commitment cannot be claimed by someone else | Sender-bound commitments over our own call bytes (docs/HASHING.md section 5), checked on chain by our Anchor program `programs/tailcall` (docs/HASHING.md section 10), on Solana devnet as `3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB` |
-| [scrutineer](https://github.com/winsznx/scrutineer) (Python LLM benchmark) | A claim ledger committed before any data, with falsifiers and dated status lines. Honest "failed" results. A decision log. A one-command check that recomputes the results | docs/CLAIM_LEDGER.md and its dated addenda, "not evaluable" results kept rather than dropped, docs/DECISIONS.md, and `pnpm verify` |
-| [lend402](https://github.com/winsznx/lend402) (Stacks, x402) | A compliance matrix for an x402 seller, a replay guard for settled payments, a spend cap on the paying agent, and a check of the payment's network and asset | Planned for the paid API (M6). Not built yet |
-| Precall (our Solana entry in another hackathon; separate repository, program and keys; no shared code) | Publishing only through gates, and a skeptic step. "Agents that learn from misses" was not adopted | The gates (packages/agent/src/gates.ts), a skeptic step that can veto each rule, and a deterministic verifier of every claim and number |
-| Hindsight (reference project) | Hindsight: a Sui prediction market built for the Tatum x Walrus Total Recall hackathon (Track 01). Tailcall adapts one idea from it: a credibility weight n/(n+20) that shrinks a Brier skill score toward zero when the sample is small. The weight is defined in docs/CLAIM_LEDGER.md, and the scoring script shows it beside each result (`w` and `bss_shrunk` in results.json). No code was copied. | The weight `w = n / (n + 20)` and the Brier skill score against B1 are defined in docs/CLAIM_LEDGER.md section 4 |
-
-Precall and Tailcall both commit AI calls on Solana, a week apart. They are separate entries with
-separate code, programs and keys.
 
 ## Licence
 

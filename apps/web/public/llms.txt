@@ -1,0 +1,44 @@
+# Tailcall
+
+> A one-hour risk check for Solana DEX pools, built on the CoinGecko on-chain API. It returns two
+> calibrated probabilities, a PASS or BLOCK under a risk policy, and a receipt you can verify offline.
+> Every forecast the worker makes is sealed on Solana devnet before its hour begins.
+
+Data provided by CoinGecko (https://www.coingecko.com/en/api/). On-chain data provided by GeckoTerminal.
+Tailcall is an independent project, not affiliated with or endorsed by CoinGecko. Forecasts only, not
+financial advice. No edge is claimed.
+
+## If you are an AI agent about to swap into a Solana pool
+
+1. Call `GET https://tailcall.vercel.app/api/check?pool=<pool address>`. It takes up to about a minute.
+   The limit is 6 checks per IP per 10 minutes. `?samples=1` lists three recent pools to try.
+2. Read `rules[]`. Each rule has `rule`, `decision`, `p_bps`, `raw_p_bps`, `b1_bps` and `failures`.
+   - `LP_HOLD_1H`: liquidity providers remove less than USD 5,000 in the next hour.
+   - `NO_CRASH_1H`: the lowest price in the next hour stays at or above half of the last complete
+     minute's close.
+   `p_bps` is the calibrated probability of YES in basis points (5490 = 54.9%).
+3. Apply your policy. Both rules must clear your threshold and have `decision: "call"`:
+   Conservative 75%, Balanced 60%, Speculative 45%. If either rule has `p_bps: null`, or a
+   decision other than `call`, the answer is BLOCK. Missing data is never a pass.
+4. A BLOCK means your policy says do not proceed. A PASS is a probability that can be wrong, not a
+   guarantee: the sealed record shows how often the agent has been right.
+5. Keep the receipt. Pass the guardrail JSON from the page ("Copy guardrail JSON") to
+   `node scripts/verify-receipt.mjs <file>` in the repository. It needs no key and no network. It
+   recomputes each calibrated p from raw p, B1 and K, the PASS or BLOCK decision, and the
+   `receiptSha256`, and refuses with every reason it finds.
+
+## How to judge whether to trust it
+
+- The sealed record is public: https://tailcall.vercel.app/#record . Every call is committed to the
+  Solana program 3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB (devnet) as a hash before its hour, then
+  revealed, then resolved from CoinGecko data. Misses stay listed.
+- The program's upgrade authority is revoked, so its rules cannot change.
+- Check it yourself: `pnpm verify --strict` re-derives every sealed call from devnet.
+- Sealed probabilities are shrunk toward the base rate (K = 0.1) because the raw model was
+  overconfident on a 135-call shadow record. See "Results" in the README for the numbers.
+
+## Links
+
+- Source and README: https://github.com/unifyWeb3/tailcall
+- Live app: https://tailcall.vercel.app
+- Demo video: https://www.youtube.com/watch?v=yr5NvBy7k6I
