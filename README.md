@@ -50,7 +50,7 @@ independent project, not affiliated with or endorsed by CoinGecko.
 | See it work in under a minute | Open <https://tailcall.vercel.app>, pick a sample pool, press Check |
 | See the sealed record | <https://tailcall.vercel.app/#record>: every call, read from Solana devnet in your browser |
 | Verify a result without trusting us | Press `Copy guardrail JSON`, save it, run `node scripts/verify-receipt.mjs receipt.json` |
-| Re-derive the record from the chain | `pnpm verify --strict` (no key, no funds) |
+| Re-derive the record from the chain | `git fetch origin tick-state && git worktree add ../tailcall-state origin/tick-state && pnpm verify --ledger ../tailcall-state/ledger --strict` (no key, no funds; the live ledger is on the `tick-state` branch) |
 | Run the tests | `SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci` |
 | Call it from an agent | MCP at `https://tailcall.vercel.app/mcp` ([how](#use-it-from-an-agent)), or [`llms.txt`](apps/web/public/llms.txt) |
 | Watch the 3-minute story | [Demo video](#demo-video) |
@@ -208,7 +208,8 @@ the Call and Agent accounts from the public devnet RPC and decodes them itself. 
 
 No key and no funds are needed for the first two.
 
-- `pnpm verify [--ledger <dir>] [--agent <authority>]` reads the program's upgrade authority, then
+- `pnpm verify [--ledger <dir>] [--agent <authority>]` (the live ledger is the `ledger/` folder of the
+  `tick-state` branch; `main` holds none) reads the program's upgrade authority, then
   checks every call record in `<dir>/calls` against its Call account on devnet. It derives the call
   id again, recomputes the commitment from the revealed call bytes and salt, and compares p, the
   rule, the window, `committed_ts ≤ t0`, the status and the outcome. It checks that
@@ -354,11 +355,14 @@ git clone https://github.com/unifyWeb3/tailcall && cd tailcall
 pnpm install
 cp .env.example .env          # placeholders only; .env is git-ignored
 SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 269 tests; no network
-pnpm verify --strict          # checks every sealed call against devnet; no key, no funds
+git fetch origin tick-state && git worktree add ../tailcall-state origin/tick-state
+pnpm verify --ledger ../tailcall-state/ledger --strict   # every sealed call against devnet; no key, no funds
 ```
 
 `.env.example` has empty values for both API keys and a safe default for `CALIBRATION_K`, so the
-test suite and `pnpm verify` run with the copied file as it is. The secret scan checks your real
+test suite and `pnpm verify` run with the copied file as it is. The sealed call records live on the
+`tick-state` branch (the worker commits them there, never to `main`), which is why `verify` takes
+`--ledger` for the worktree above. The secret scan checks your real
 keys when `.env` holds them and refuses to run with none, so a fresh clone sets
 `SECRET_SCAN_ALLOW_NO_VALUES=1` (pattern checks still run).
 
