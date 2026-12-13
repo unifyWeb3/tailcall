@@ -289,6 +289,59 @@ describe("live engine: outbox, reconciler, failpoints (section 9, D78)", () => {
     expect(r.chain.events.filter((x) => x.startsWith("commit:"))).toHaveLength(1);
   });
 
+  it("a transient RPC failure on the pre-send chain read backs the row off instead of aborting the tick (429, 2026-12-12)", async () => {
+    const r = await rig();
+    const e = await engine(r);
+    const a = admission(r);
+    await e.admit(a);
+    r.chain.time = BigInt(a.horizonTs);
+    const origAccount = r.chain.account.bind(r.chain);
+    let failReads = 1;
+    r.chain.account = async (addr: Address) => {
+      if (failReads-- > 0) throw new Error("HTTP error (429): Too Many Requests");
+      return origAccount(addr);
+    };
+    await e.advance();
+    const rec = r.store.list()[0] as LiveRecord;
+    expect(rec.state).not.toBe("REVEALED");
+    const revealRow = rec.outbox.find((x) => x.action === "reveal");
+    expect(revealRow?.state).toBe("pending");
+    expect(revealRow?.error).toBe("Error");
+    expect(r.chain.events.filter((x) => x.startsWith("reveal:"))).toHaveLength(0);
+    r.chain.time += 10n;
+    await e.advance();
+    expect(r.chain.events.filter((x) => x.startsWith("reveal:"))).toHaveLength(1);
+  });
+
+  it("a transient RPC failure while polling a sent transaction is tolerated until it confirms", async () => {
+    const r = await rig();
+    const e = await engine(r);
+    const a = admission(r);
+    await e.admit(a);
+    r.chain.time = BigInt(a.horizonTs);
+    const origStatus = r.chain.status.bind(r.chain);
+    let failPolls = 1;
+    r.chain.status = async (sig: string) => {
+      if (failPolls-- > 0) throw new Error("HTTP error (429): Too Many Requests");
+      return origStatus(sig);
+    };
+    await e.advance();
+    expect(r.chain.events.filter((x) => x.startsWith("reveal:"))).toHaveLength(1);
+    expect((r.store.list()[0] as LiveRecord).state).toBe("REVEALED");
+  });
+
+  it("a transient RPC failure during reconcile skips the record instead of aborting", async () => {
+    const r = await rig();
+    const e = await engine(r);
+    await e.admit(admission(r));
+    const origAccount = r.chain.account.bind(r.chain);
+    r.chain.account = async () => { throw new Error("HTTP error (429): Too Many Requests"); };
+    await e.reconcile();
+    r.chain.account = origAccount;
+    await e.reconcile();
+    expect((r.store.list()[0] as LiveRecord).state).toBe("COMMITTED");
+  });
+
   it("chain ahead of local (a third party relayed the reveal): local follows the chain", async () => {
     const r = await rig();
     const e = await engine(r, "after_confirm");
