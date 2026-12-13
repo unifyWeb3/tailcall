@@ -105,10 +105,10 @@ What you can do with it:
 
 ## Demo video
 
-**Length 2:46.** Watch it on [YouTube](https://www.youtube.com/watch?v=yr5NvBy7k6I), or as the
+**Length 2:48.** Watch it on [YouTube](https://www.youtube.com/watch?v=yr5NvBy7k6I), or as the
 [served MP4](https://tailcall.vercel.app/tailcall-demo.mp4) (same file as
 `apps/web/public/tailcall-demo.mp4` in this repo, SHA-256
-`958ba5bc4f791456a02ca12992520c165c296e971e7b4901c5469c108eb84e33`; captions:
+`7a6232f68a9f007e9b84f0d2b97e8bb07adbffa9612d4b44942014fa62d274d8`; captions:
 [`tailcall-demo.srt`](apps/web/public/tailcall-demo.srt)). 1920×1080, 30 fps, H.264 and AAC;
 voice at −16 LUFS integrated.
 
