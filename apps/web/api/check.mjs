@@ -5569,10 +5569,8 @@ init_define_BASE_RATES();
 // apps/web/src/mcp.ts
 init_define_BASE_RATES();
 
-// scripts/verify-receipt.mjs
+// apps/web/public/verify-core.js
 init_define_BASE_RATES();
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 var PROGRAM_ID = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB";
 var P_BPS_MIN2 = 100;
 var P_BPS_MAX2 = 9900;
@@ -5641,7 +5639,7 @@ function priceCanonical(r) {
     checkedAt: r.checkedAt
   });
 }
-function verifyPriceReceipt(r) {
+async function verifyPriceReceipt(r, sha256Hex2, now) {
   const failures = [];
   const warnings = [];
   for (const k of ["token", "quote_price_usd", "reference_price_usd", "reserve_usd", "last_trade_ts", "max_gap_bps", "gap_bps", "blocks", "decision", "checkedAt", "receiptSha256"]) {
@@ -5660,23 +5658,27 @@ function verifyPriceReceipt(r) {
   if (typeof r.receiptSha256 !== "string" || !/^[0-9a-f]{64}$/.test(r.receiptSha256)) {
     failures.push("receiptSha256 is not a lowercase SHA-256 hex string");
   } else {
-    const actual = createHash("sha256").update(priceCanonical(r), "utf8").digest("hex");
+    const actual = await sha256Hex2(priceCanonical(r));
     if (actual !== r.receiptSha256) failures.push(`receiptSha256 ${r.receiptSha256} does not match recomputed canonical hash ${actual} (the receipt was edited, or was not issued by Tailcall)`);
   }
   const t = Date.parse(r.checkedAt);
   if (Number.isNaN(t)) failures.push(`checkedAt ${r.checkedAt} is not a date`);
-  else if ((Date.now() - t) / 6e4 > 10) warnings.push(`price check is ${((Date.now() - t) / 6e4).toFixed(0)} minutes old; prices move, so check again before trading`);
+  else if ((now - t) / 6e4 > 10) warnings.push(`price check is ${((now - t) / 6e4).toFixed(0)} minutes old; prices move, so check again before trading`);
   return { failures, warnings };
 }
-function verifyReceipt(r) {
+async function verifyReceipt(r, sha256Hex2, options = {}) {
+  const now = options.now ?? Date.now();
   const failures = [];
   const warnings = [];
-  if (r === null || typeof r !== "object" || Array.isArray(r)) return { failures: ["receipt is not a JSON object"], warnings };
-  if (r.kind === "price_check") return verifyPriceReceipt(r);
+  if (r === null || typeof r !== "object" || Array.isArray(r)) return { kind: "unknown", failures: ["receipt is not a JSON object"], warnings };
+  if (r.kind === "price_check") {
+    const out = await verifyPriceReceipt(r, sha256Hex2, now);
+    return { kind: "price_check", failures: out.failures, warnings: out.warnings };
+  }
   for (const k of ["pool", "policy", "decision", "rules", "calibrationK", "checkedAt", "programId", "baseToken", "model", "security", "receiptSha256"]) {
     if (!(k in r)) failures.push(`missing field: ${k}`);
   }
-  if (failures.length) return { failures, warnings };
+  if (failures.length) return { kind: "pool_check", failures, warnings };
   if (r.programId !== PROGRAM_ID) failures.push(`programId is ${r.programId}, not the Tailcall devnet program ${PROGRAM_ID}`);
   if (!Array.isArray(r.rules) || r.rules.length === 0) failures.push("rules is not a non-empty array");
   const K = r.calibrationK;
@@ -5721,64 +5723,19 @@ function verifyReceipt(r) {
   if (typeof r.receiptSha256 !== "string" || !/^[0-9a-f]{64}$/.test(r.receiptSha256)) {
     failures.push("receiptSha256 is not a lowercase SHA-256 hex string");
   } else if (Array.isArray(r.rules) && secOk) {
-    const actual = createHash("sha256").update(canonicalOf(r), "utf8").digest("hex");
+    const actual = await sha256Hex2(canonicalOf(r));
     if (actual !== r.receiptSha256) failures.push(`receiptSha256 ${r.receiptSha256} does not match recomputed canonical hash ${actual} (the receipt was edited, or was not issued by this check page)`);
   }
   const t = Date.parse(r.checkedAt);
   if (Number.isNaN(t)) {
     failures.push(`checkedAt ${r.checkedAt} is not a date`);
   } else {
-    const ageH = (Date.now() - t) / 36e5;
+    const ageH = (now - t) / 36e5;
     if (ageH > 2) warnings.push(`receipt checkedAt is ${ageH.toFixed(1)}h old; integrity still verifies, but the forecast window has passed`);
     if (ageH < -1 / 12) warnings.push("receipt checkedAt is in the future");
   }
-  return { failures, warnings };
+  return { kind: "pool_check", failures, warnings };
 }
-async function main() {
-  const arg = process.argv[2];
-  let text2;
-  if (arg && arg !== "-") {
-    try {
-      text2 = readFileSync(arg, "utf8");
-    } catch (e) {
-      console.error(`cannot read ${arg}: ${e.message}`);
-      process.exit(2);
-    }
-  } else if (!process.stdin.isTTY) {
-    text2 = readFileSync(0, "utf8");
-  } else {
-    console.error("usage: node scripts/verify-receipt.mjs <receipt.json>   (or pipe JSON on stdin)");
-    process.exit(2);
-  }
-  let receipt;
-  try {
-    receipt = JSON.parse(text2);
-  } catch (e) {
-    console.error(`input is not JSON: ${e.message}`);
-    process.exit(2);
-  }
-  const { failures, warnings } = verifyReceipt(receipt);
-  for (const w of warnings) console.error(`warning: ${w}`);
-  if (failures.length) {
-    console.log("REFUSED");
-    for (const f of failures) console.log(`- ${f}`);
-    process.exit(1);
-  }
-  console.log("VERIFIES");
-  if (receipt.kind === "price_check") {
-    console.log(`token    ${receipt.token}`);
-    console.log(`decision ${receipt.decision}: quote ${receipt.quote_price_usd} vs CoinGecko ${receipt.reference_price_usd}, gap ${receipt.gap_bps} bps (limit ${receipt.max_gap_bps})`);
-    console.log(`blocks   ${receipt.blocks.length ? receipt.blocks.join(", ") : "none"}`);
-    console.log(`receipt  sha256:${receipt.receiptSha256}`);
-    process.exit(0);
-  }
-  console.log(`pool     ${receipt.pool}`);
-  console.log(`decision ${receipt.decision} at ${receipt.policy.name} (${receipt.policy.threshold_pct}%)`);
-  console.log(`security ${receipt.security.blocks.length ? receipt.security.blocks.join(", ") : "no blocks"}`);
-  console.log(`receipt  sha256:${receipt.receiptSha256}`);
-  process.exit(0);
-}
-if (import.meta.url === `file://${process.argv[1]}`) await main();
 
 // apps/web/src/explain.ts
 init_define_BASE_RATES();
@@ -5989,7 +5946,7 @@ async function callTool(name, args, ip, deps) {
         return text("The receipt is not valid JSON.", true);
       }
     }
-    const { failures, warnings } = verifyReceipt(receipt);
+    const { failures, warnings } = await verifyReceipt(receipt, (text2) => sha256Hex(utf8(text2)));
     return text(JSON.stringify({ verdict: failures.length ? "REFUSED" : "VERIFIES", failures, warnings }, null, 2), failures.length > 0);
   }
   return text(`Unknown tool "${name}".`, true);
@@ -6399,7 +6356,7 @@ function writeFileAtomic(path, data) {
 // packages/data/src/evidenceStore.ts
 init_define_BASE_RATES();
 import { createCipheriv, createDecipheriv, randomBytes as randomBytes2 } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync as readFileSync2, unlinkSync as unlinkSync2 } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync as unlinkSync2 } from "node:fs";
 import { join as join2 } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 var PAYLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1e3;
@@ -6475,7 +6432,7 @@ var EvidenceStore = class _EvidenceStore {
   }
   readBody(row) {
     if (row.purged_at_ms !== null) throw new EvidenceIntegrityError(`evidence ${row.evidence_id} was purged`);
-    return this.open(row.body_mac, readFileSync2(this.path(row.body_mac)));
+    return this.open(row.body_mac, readFileSync(this.path(row.body_mac)));
   }
   markValidity(fetchId, valid) {
     this.db.prepare(`UPDATE evidence SET valid = ? WHERE fetch_id = ?`).run(valid ? 1 : 0, fetchId);

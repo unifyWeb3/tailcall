@@ -1,0 +1,47 @@
+{
+  "pool": "52Kh39tk2Y6vSEg4L74vM67gBuh1ox2jp4MnPhrzcvPW",
+  "policy": {
+    "name": "Balanced",
+    "threshold_pct": 60
+  },
+  "decision": "BLOCK",
+  "rules": [
+    {
+      "rule": "LP_HOLD_1H",
+      "p_pct": 54.9,
+      "threshold_pct": 60,
+      "clears_policy": false,
+      "gates": "call",
+      "failures": [],
+      "p_bps": 5490,
+      "raw_p_bps": 9900,
+      "b1_bps": 5000
+    },
+    {
+      "rule": "NO_CRASH_1H",
+      "p_pct": 62.4,
+      "threshold_pct": 60,
+      "clears_policy": true,
+      "gates": "call",
+      "failures": [],
+      "p_bps": 6240,
+      "raw_p_bps": 9900,
+      "b1_bps": 5833
+    }
+  ],
+  "calibrationK": 0.1,
+  "checkedAt": "2026-12-13T19:54:08.069Z",
+  "programId": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
+  "baseToken": "5yRkPBvmENw8xZ8ckW2PhTsc4i9PDq1Qn9cwMJksETCH",
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+  "security": {
+    "mint_authority": null,
+    "freeze_authority": null,
+    "is_honeypot": "unknown",
+    "top10_holders_pct": "21.9109",
+    "blocks": [
+      "SECURITY_DATA_MISSING"
+    ]
+  },
+  "receiptSha256": "95b749c1c9788fc505589a5048e6c1a39530524f1d4ce439135373a76d36f55f"
+}

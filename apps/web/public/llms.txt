@@ -30,10 +30,11 @@ are the same thing over plain HTTP.
    decision other than `call`, the answer is BLOCK. Missing data is never a pass.
 4. A BLOCK means your policy says do not proceed. A PASS is a probability that can be wrong, not a
    guarantee: the sealed record shows how often the agent has been right.
-5. Keep the receipt. Pass the guardrail JSON from the page ("Copy guardrail JSON") to
-   `node scripts/verify-receipt.mjs <file>` in the repository. It needs no key and no network. It
-   recomputes each calibrated p from raw p, B1 and K, the PASS or BLOCK decision, and the
-   `receiptSha256`, and refuses with every reason it finds.
+5. Keep the receipt. Paste the guardrail JSON from the page ("Copy guardrail JSON") into
+   https://tailcall.vercel.app/verify.html; the page recomputes each calibrated p from raw p, B1 and
+   K, the PASS or BLOCK decision and the `receiptSha256` in the browser (no clone, no Node, no
+   upload), and refuses with every reason it finds. The same code runs offline as
+   `node scripts/verify-receipt.mjs <file>` in the repository.
 
 ## Before you send the swap: price check
 
@@ -54,8 +55,15 @@ Prices move, so run it right before you send.
 - Sealed probabilities are shrunk toward the base rate (K = 0.1) because the raw model was
   overconfident on a 135-call shadow record. See "Results" in the README for the numbers.
 
+## One line to give your agent
+
+> Read https://tailcall.vercel.app/llms.txt and use Tailcall as my Solana pool risk check: before
+> buying a new pool, call `check_pool` under balanced, do not buy on BLOCK, keep the receipt, and
+> verify it with `verify_receipt`.
+
 ## Links
 
 - Source and README: https://github.com/unifyWeb3/tailcall
 - Live app: https://tailcall.vercel.app
+- Verify a receipt in the browser: https://tailcall.vercel.app/verify.html
 - Demo video (2:48): https://www.youtube.com/watch?v=VX0W-hwmsb8

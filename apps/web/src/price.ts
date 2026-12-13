@@ -5,7 +5,7 @@
 // gap is wider than the caller's limit, when CoinGecko reports a last trade older than STALE_SECS, or
 // when there is no reference price: missing data never passes. The live endpoint does not always
 // return last_trade_timestamp (observed 2026-12-13), so an absent time is not treated as stale; the
-// receipt then records our own fetch time instead and `last_trade_ts` is null. The rules are mirrored in scripts/verify-receipt.mjs, which recomputes
+// receipt then records our own fetch time instead and `last_trade_ts` is null. The rules are mirrored in apps/web/public/verify-core.js, which recomputes
 // the gap, the blocks, the decision and the hash from the receipt alone.
 import { sha256Hex, utf8 } from "@tailcall/core";
 import { checkSimpleTokenPrice, SIMPLE_TOKEN_PRICE_ENDPOINT, type openRuntime } from "@tailcall/data";

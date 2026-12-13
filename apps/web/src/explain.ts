@@ -1,7 +1,7 @@
 // Why the guardrail said PASS or BLOCK, one line per reason, each naming the number, the limit and
 // where the number came from (D93). Computed on the server from the same fields the receipt carries,
 // so the page and the MCP tool give the same answer. Derived data: it is not hashed, and the
-// decision itself is still recomputed by scripts/verify-receipt.mjs.
+// decision itself is still recomputed by apps/web/public/verify-core.js.
 import { POLICIES, type PolicyKey } from "./policy.js";
 import { TOP10_BLOCK_PCT, type Security, type SecurityBlock } from "./security.js";
 

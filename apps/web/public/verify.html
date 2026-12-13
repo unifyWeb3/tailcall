@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Verify a Tailcall receipt</title>
+  <meta name="description" content="Recompute a Tailcall guardrail or price receipt in your browser: the calibrated probabilities, the token-security blocks, the PASS or BLOCK decision and the SHA-256 hash. No key, no upload, no Node.">
+  <meta name="theme-color" content="#fafafa" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+  <link rel="stylesheet" href="style.css">
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem("tailcall-theme");
+        var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = saved === "dark" || saved === "light" ? saved : (dark ? "dark" : "light");
+      } catch (e) {
+        document.documentElement.dataset.theme = "light";
+      }
+    })();
+  </script>
+  <style>
+    .verify-head { max-width: 760px; }
+    .verify-head h1 { font-size: clamp(34px, 8vw, 52px); margin-bottom: var(--s4); }
+    .verify-lede { color: var(--muted); font-size: 17px; max-width: 640px; margin: 0; }
+    .verify-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s5); margin-top: var(--s7); align-items: start; }
+    .verify-panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-card); padding: var(--s5); }
+    .verify-panel h2 { font-size: 18px; margin-bottom: var(--s3); }
+    .verify-label { display: block; font-size: 13px; color: var(--muted); margin-bottom: var(--s2); }
+    #receipt {
+      width: 100%; min-height: 260px; resize: vertical; padding: var(--s3);
+      background: var(--surface); color: var(--ink); border: 1px solid var(--line);
+      border-radius: var(--r-control); font-family: var(--font-mono); font-size: 12px; line-height: 1.55;
+    }
+    #receipt:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+    .verify-buttons { display: flex; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s3); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-quiet { background: transparent; border-color: transparent; color: var(--muted); padding: 0 var(--s3); }
+    .btn-quiet:hover { color: var(--ink); }
+    .file-btn { position: relative; overflow: hidden; }
+    .file-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+    .examples { margin-top: var(--s4); padding-top: var(--s3); border-top: 1px solid var(--line); }
+    .examples p { margin: 0 0 var(--s2); font-size: 13px; color: var(--muted); }
+    .examples button {
+      background: var(--tag-bg); border: 1px solid var(--line); border-radius: 999px;
+      padding: 5px 12px; font-size: 12px; color: var(--ink-2); margin: 0 var(--s2) var(--s2) 0;
+    }
+    .examples button:hover { border-color: var(--ink); color: var(--ink); }
+    .verdict { display: flex; flex-direction: column; gap: 2px; border: 1px solid var(--line); border-radius: var(--r-control); padding: var(--s3) var(--s4); font-family: var(--font-display); }
+    .verdict strong { font-size: 22px; letter-spacing: 0.01em; }
+    .verdict span { font-family: var(--font-body); font-size: 13px; color: var(--muted); }
+    .verdict.ok { background: var(--pos-bg); border-color: var(--pos); }
+    .verdict.ok strong { color: var(--pos); }
+    .verdict.bad { background: var(--neg-bg); border-color: var(--neg); }
+    .verdict.bad strong { color: var(--neg); }
+    .facts { margin: var(--s4) 0 0; }
+    .facts > div { display: grid; grid-template-columns: 108px 1fr; gap: var(--s3); padding: 6px 0; border-top: 1px solid var(--line); }
+    .facts > div:first-child { border-top: 0; }
+    .facts dt { color: var(--muted); font-size: 12px; }
+    .facts dd { margin: 0; font-size: 12px; font-family: var(--font-mono); overflow-wrap: anywhere; }
+    .reasons { margin: var(--s4) 0 0; padding: 0; list-style: none; }
+    .reasons li { border-left: 2px solid var(--neg); padding: 4px 0 4px var(--s3); margin-bottom: var(--s2); font-size: 13px; overflow-wrap: anywhere; }
+    .warnings { margin: var(--s4) 0 0; padding: 0; list-style: none; }
+    .warnings li { border-left: 2px solid var(--warn); padding: 4px 0 4px var(--s3); font-size: 13px; color: var(--ink-2); }
+    .empty-note { color: var(--muted); font-size: 13px; margin: var(--s4) 0 0; }
+    .verify-help { margin-top: var(--s8); display: grid; grid-template-columns: 1fr 1fr; gap: var(--s6); }
+    .verify-help h2 { font-size: 18px; margin-bottom: var(--s3); }
+    .verify-help ul { margin: 0; padding-left: var(--s5); color: var(--ink-2); font-size: 14px; }
+    .verify-help li { margin-bottom: var(--s2); }
+    .verify-help pre {
+      margin: 0 0 var(--s3); padding: var(--s3); background: var(--surface);
+      border: 1px solid var(--line); border-radius: var(--r-control);
+      font-family: var(--font-mono); font-size: 12px; overflow-x: auto;
+    }
+    code { font-family: var(--font-mono); font-size: 0.92em; }
+    @media (max-width: 900px) {
+      .verify-grid, .verify-help { grid-template-columns: 1fr; }
+      .section { padding: var(--s7) var(--s5); }
+      .facts > div { grid-template-columns: 92px 1fr; }
+    }
+    @media (max-width: 640px) {
+      .section { padding: var(--s6) var(--s4); }
+      .verify-panel { padding: var(--s4); }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-nav">
+    <div class="nav-frame">
+      <a class="wordmark" href="/#check" aria-label="Tailcall home"><span class="wordmark-mark" aria-hidden="true"></span>Tailcall</a>
+      <nav class="nav-links" aria-label="Sections">
+        <a href="/#check">Check</a>
+        <a href="/#record">Track record</a>
+        <a href="https://github.com/unifyWeb3/tailcall" target="_blank" rel="noopener">Source</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="frame">
+    <section class="section">
+      <div class="verify-head">
+        <p class="hero-pill">No key <span aria-hidden="true">·</span> nothing uploaded <span aria-hidden="true">·</span> SHA-256 in this tab</p>
+        <h1>Verify a receipt</h1>
+        <p class="verify-lede">Paste the guardrail JSON from a Tailcall check, or drop the file. This page recomputes each calibrated probability, the token-security blocks, the PASS or BLOCK decision and the receipt hash from the receipt's own fields. A changed number no longer recomputes, and no longer matches the hash.</p>
+      </div>
+
+      <div class="verify-grid">
+        <div class="verify-panel">
+          <h2>Receipt</h2>
+          <label class="verify-label" for="receipt">Guardrail or trade-price JSON</label>
+          <textarea id="receipt" spellcheck="false" autocomplete="off" placeholder='{"pool": "…", "decision": "…"}'></textarea>
+          <div class="verify-buttons">
+            <button id="verify" class="btn" type="button" style="background: var(--ink); color: var(--bg);">Verify</button>
+            <label class="btn btn-outline file-btn">Choose file<input id="file" type="file" accept="application/json,.json,text/plain"></label>
+            <button id="clear" class="btn btn-quiet" type="button">Clear</button>
+          </div>
+          <p class="fineprint" style="margin: var(--s3) 0 0;">The receipt stays in this tab. The only request this page makes is for its own verifier script, and for the example below if you load it. <kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Enter</kbd> verifies.</p>
+          <div class="examples">
+            <p>Try one from the live app (a 2026-12-13 snapshot; an old receipt still verifies, with an age warning):</p>
+            <button id="example-real" type="button">A real receipt</button>
+            <button id="example-tampered" type="button">The same receipt, one number edited</button>
+          </div>
+        </div>
+
+        <div class="verify-panel">
+          <h2>Result</h2>
+          <div id="verdict" class="verdict" role="status" aria-live="polite">
+            <strong>Waiting</strong>
+            <span>Paste a receipt and press Verify.</span>
+          </div>
+          <dl id="facts" class="facts" hidden></dl>
+          <ul id="reasons" class="reasons" hidden></ul>
+          <ul id="warnings" class="warnings" hidden></ul>
+          <p id="note" class="empty-note">A receipt that says BLOCK is still a valid receipt: this page checks whether the decision follows from the numbers, not whether you should trade. The edited example raises <code>p_bps</code> by one point and leaves the decision alone, so only the arithmetic and the hash catch it.</p>
+        </div>
+      </div>
+
+      <div class="verify-help">
+        <div>
+          <h2>What is recomputed</h2>
+          <ul>
+            <li>The program id, the policy threshold and each rule's <code>threshold_pct</code>.</li>
+            <li>Each calibrated <code>p_bps</code> from <code>raw_p_bps</code>, the base rate <code>b1_bps</code> and <code>calibrationK</code>, in integer basis points.</li>
+            <li><code>p_pct</code>, <code>clears_policy</code> and the PASS or BLOCK decision, including the four token-security facts and their blocks.</li>
+            <li>For a price receipt: the quote-to-market gap, <code>PRICE_GAP_TOO_WIDE</code>, <code>PRICE_REFERENCE_STALE</code> and <code>PRICE_DATA_MISSING</code>.</li>
+            <li>The SHA-256 of the canonical receipt core, in this tab with WebCrypto.</li>
+          </ul>
+        </div>
+        <div>
+          <h2>Run it without a browser</h2>
+          <pre>node scripts/verify-receipt.mjs receipt.json</pre>
+          <p class="fineprint" style="margin: 0 0 var(--s3);">No key, no wallet, no network. Same verdict, and it exits 1 when it refuses.</p>
+          <p class="fineprint" style="margin: 0;">Both surfaces call one file, <a href="verify-core.js"><code>apps/web/public/verify-core.js</code></a>; the MCP tool <code>verify_receipt</code> calls it too. Older receipts still verify; the hash proves integrity, not freshness. Data provided by <a href="https://www.coingecko.com" target="_blank" rel="noopener">CoinGecko</a>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { verifyReceipt } from "./verify-core.js";
+
+    const $ = (id) => document.getElementById(id);
+    const receiptBox = $("receipt");
+    const verifyBtn = $("verify");
+    const verdict = $("verdict");
+    const facts = $("facts");
+    const reasons = $("reasons");
+    const warnings = $("warnings");
+    const note = $("note");
+
+    const sha256Hex = async (text) => {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+      return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    };
+
+    function setVerdict(kind, title, detail) {
+      verdict.className = `verdict ${kind}`;
+      verdict.replaceChildren();
+      const strong = document.createElement("strong");
+      strong.textContent = title;
+      const span = document.createElement("span");
+      span.textContent = detail;
+      verdict.append(strong, span);
+    }
+
+    function row(label, value) {
+      const div = document.createElement("div");
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      div.append(dt, dd);
+      return div;
+    }
+
+    function showFacts(receipt) {
+      facts.replaceChildren();
+      if (receipt.kind === "price_check") {
+        facts.append(
+          row("Token", String(receipt.token)),
+          row("Decision", `this receipt says ${receipt.decision}`),
+          row("Quote", `${receipt.quote_price_usd} USD`),
+          row("CoinGecko", `${receipt.reference_price_usd} USD`),
+          row("Gap", `${receipt.gap_bps} bps (limit ${receipt.max_gap_bps})`),
+          row("Blocks", receipt.blocks.length ? receipt.blocks.join(", ") : "none"),
+          row("Checked at", String(receipt.checkedAt)),
+          row("SHA-256", String(receipt.receiptSha256)),
+        );
+      } else {
+        facts.append(
+          row("Pool", String(receipt.pool)),
+          row("Policy", `${receipt.policy.name} at ${receipt.policy.threshold_pct}%, K ${receipt.calibrationK}`),
+          row("Decision", `this receipt says ${receipt.decision}`),
+          row("Rules", receipt.rules.map((r) => `${r.rule} ${r.p_pct === null ? "none" : `${r.p_pct}%`}`).join(" · ")),
+          row("Security", receipt.security.blocks.length ? receipt.security.blocks.join(", ") : "no blocks"),
+          row("Checked at", String(receipt.checkedAt)),
+          row("SHA-256", String(receipt.receiptSha256)),
+        );
+      }
+      facts.hidden = false;
+    }
+
+    function showList(el, items) {
+      el.replaceChildren();
+      for (const item of items) {
+        const li = document.createElement("li");
+        li.textContent = item;
+        el.append(li);
+      }
+      el.hidden = items.length === 0;
+    }
+
+    async function run(text) {
+      receiptBox.value = text;
+      let receipt;
+      try {
+        receipt = JSON.parse(text);
+      } catch (e) {
+        facts.hidden = true;
+        showList(reasons, [`input is not JSON: ${e.message}`]);
+        showList(warnings, []);
+        note.hidden = true;
+        setVerdict("bad", "REFUSED", "That is not a JSON receipt.");
+        return;
+      }
+      verifyBtn.disabled = true;
+      try {
+        const report = await verifyReceipt(receipt, sha256Hex);
+        showList(reasons, report.failures);
+        showList(warnings, report.warnings.map((w) => `warning: ${w}`));
+        if (report.failures.length) {
+          facts.hidden = true;
+          note.hidden = true;
+          setVerdict("bad", "REFUSED", `${report.failures.length} check${report.failures.length === 1 ? "" : "s"} failed. Every reason found is listed below.`);
+          return;
+        }
+        showFacts(receipt);
+        note.hidden = false;
+        setVerdict("ok", "VERIFIES", report.kind === "price_check"
+          ? "The gap, the blocks, the decision and the hash recompute. This is the receipt's verdict, not this page's."
+          : "The calibrated probabilities, the security blocks, the decision and the hash recompute. This is the receipt's verdict, not this page's.");
+      } finally {
+        verifyBtn.disabled = false;
+      }
+    }
+
+    verifyBtn.addEventListener("click", () => { void run(receiptBox.value); });
+    receiptBox.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void run(receiptBox.value); }
+    });
+    $("clear").addEventListener("click", () => {
+      receiptBox.value = "";
+      facts.hidden = true;
+      showList(reasons, []);
+      showList(warnings, []);
+      note.hidden = false;
+      setVerdict("", "Waiting", "Paste a receipt and press Verify.");
+      receiptBox.focus();
+    });
+    $("file").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) await run(await file.text());
+      e.target.value = "";
+    });
+    receiptBox.addEventListener("dragover", (e) => { e.preventDefault(); });
+    receiptBox.addEventListener("drop", async (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file) await run(await file.text());
+    });
+
+    let example = null;
+    async function loadExample(edited) {
+      try {
+        if (!example) {
+          const res = await fetch("example-receipt.json", { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          example = await res.text();
+        }
+        if (!edited) return await run(example);
+        const copy = JSON.parse(example);
+        copy.rules[0].p_bps += 100;
+        await run(JSON.stringify(copy, null, 2));
+        note.hidden = false;
+      } catch (e) {
+        setVerdict("", "Could not load", `The example did not load: ${e.message}. Paste a receipt instead.`);
+      }
+    }
+    $("example-real").addEventListener("click", () => { void loadExample(false); });
+    $("example-tampered").addEventListener("click", () => { void loadExample(true); });
+
+    if (!crypto.subtle) {
+      verifyBtn.disabled = true;
+      setVerdict("bad", "WebCrypto unavailable", "Open this page over HTTPS (or localhost); SHA-256 needs a secure context.");
+    } else {
+      void loadExample(false);
+    }
+  </script>
+</body>
+</html>

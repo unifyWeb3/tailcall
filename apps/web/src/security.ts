@@ -3,7 +3,7 @@
 // share). Any one of them blocks the swap guardrail whatever the probabilities say, under every risk
 // policy. Missing data never passes: if an authority or the holder share is unknown the guardrail
 // blocks and says so. `is_honeypot: "unknown"` is CoinGecko's normal answer for most tokens, so only an
-// explicit yes blocks. The same rules are mirrored in scripts/verify-receipt.mjs, which recomputes
+// explicit yes blocks. The same rules are mirrored in apps/web/public/verify-core.js, which recomputes
 // them from the receipt without trusting this file.
 export const TOP10_BLOCK_PCT = 50;
 

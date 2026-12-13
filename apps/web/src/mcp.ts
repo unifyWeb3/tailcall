@@ -4,11 +4,12 @@
 //                      receipt the page copies ("Copy guardrail JSON") and why it passed or blocked;
 //                      with quote_price_usd it also runs the trade price check
 //   check_trade_price  a swap quote against CoinGecko's token price: PASS or BLOCK, hashed receipt
-//   verify_receipt     scripts/verify-receipt.mjs: recomputes calibrated p, the decision and the hash
+//   verify_receipt     apps/web/public/verify-core.js: recomputes calibrated p, the decision and the hash
 //                      of either kind of receipt
 // This wraps Tailcall's own API; it is not the CoinGecko MCP server. The check shares the page's
 // rate limits. Data provided by CoinGecko (https://www.coingecko.com/en/api/).
-import { verifyReceipt } from "../../../scripts/verify-receipt.mjs";
+import { sha256Hex, utf8 } from "@tailcall/core";
+import { verifyReceipt } from "../public/verify-core.js";
 import type { Security } from "./security.js";
 
 export const PROGRAM_ID = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB";
@@ -175,7 +176,7 @@ async function callTool(name: string, args: Json, ip: string, deps: McpDeps): Pr
         return text("The receipt is not valid JSON.", true);
       }
     }
-    const { failures, warnings } = verifyReceipt(receipt);
+    const { failures, warnings } = await verifyReceipt(receipt, (text) => sha256Hex(utf8(text)));
     return text(JSON.stringify({ verdict: failures.length ? "REFUSED" : "VERIFIES", failures, warnings }, null, 2), failures.length > 0);
   }
   return text(`Unknown tool "${name}".`, true);

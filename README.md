@@ -49,7 +49,7 @@ independent project, not affiliated with or endorsed by CoinGecko.
 | --- | --- |
 | See it work in under a minute | Open <https://tailcall.vercel.app>, pick a sample pool, press Check |
 | See the sealed record | <https://tailcall.vercel.app/#record>: every call, read from Solana devnet in your browser |
-| Verify a result without trusting us | Press `Copy guardrail JSON`, save it, run `node scripts/verify-receipt.mjs receipt.json` |
+| Verify a result without trusting us | Open <https://tailcall.vercel.app/verify.html> and press "A real receipt" (no clone, no Node), or press `Copy guardrail JSON` and run `node scripts/verify-receipt.mjs receipt.json` |
 | Re-derive the record from the chain | `git fetch origin tick-state && git worktree add ../tailcall-state origin/tick-state && pnpm verify --ledger ../tailcall-state/ledger --strict` (no key, no funds; the live ledger is on the `tick-state` branch) |
 | Run the tests | `SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci` |
 | Call it from an agent | MCP at `https://tailcall.vercel.app/mcp` ([how](#use-it-from-an-agent)), or [`llms.txt`](apps/web/public/llms.txt) |
@@ -190,7 +190,11 @@ market data and Tailcall's for the guardrail). Three tools:
 claude mcp add --transport http tailcall https://tailcall.vercel.app/mcp
 ```
 
-Any MCP client that supports HTTP servers takes the same URL. Without a client:
+Any MCP client that supports HTTP servers takes the same URL. Or give an agent this line:
+
+> Read https://tailcall.vercel.app/llms.txt and use Tailcall as my Solana pool risk check: before buying a new pool, call `check_pool` under balanced, do not buy on BLOCK, keep the receipt, and verify it with `verify_receipt`.
+
+Without a client:
 
 ```sh
 curl -s https://tailcall.vercel.app/mcp -H 'content-type: application/json' \
@@ -204,7 +208,9 @@ price check. The code is `apps/web/src/mcp.ts`, tested in
 
 ## Verify it yourself in 30 seconds
 
-No clone, no key, no wallet:
+Open <https://tailcall.vercel.app/verify.html> to paste a receipt and verify it in the browser:
+no clone, no Node, no upload. The page runs the same `apps/web/public/verify-core.js` as the CLI
+below, with WebCrypto's SHA-256. Or, from a terminal (no key, no wallet):
 
 ```bash
 # The program is immutable: "authority": null in the programdata account
@@ -357,7 +363,7 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
 | `packages/agent/` | planner, featurizer, LLM analyst, verifier, skeptic, gates and calibration |
 | `packages/chain/` | the devnet program client, sealing, the upgrade-authority check, `verify` and `results` |
 | `apps/worker/` | scout, shadow mode, the live sealing worker, resolver, `recheck` |
-| `apps/web/` | the check page (`public/`) and its server function (`src/`, bundled to `api/check.mjs`) |
+| `apps/web/` | the check page and the receipt verifier (`public/`, including `verify.html` and `verify-core.js`) and its server function (`src/`, bundled to `api/check.mjs`) |
 | `ledger/` | key fingerprint, shadow record, sealed call records |
 | `docs/` | decisions, claim ledger, hashing spec, terms, samples |
 | `.github/workflows/` | CI, and `tick.yml`, the sealing worker |

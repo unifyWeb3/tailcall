@@ -136,7 +136,7 @@ function kText(kE4: number): string {
   return (kE4 / 10_000).toFixed(4).replace(/\.?0+$/, "") || "0";
 }
 
-/** The part of a guardrail receipt a third party can recompute and hash. Field order is fixed here and mirrored in scripts/verify-receipt.mjs. */
+/** The part of a guardrail receipt a third party can recompute and hash. Field order is fixed here and mirrored in apps/web/public/verify-core.js. */
 export interface ReceiptCore {
   readonly pool: string;
   readonly base_token: string;
