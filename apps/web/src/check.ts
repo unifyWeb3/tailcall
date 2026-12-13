@@ -14,6 +14,7 @@ import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { deriveSubKeys, sha256Hex, utf8 } from "@tailcall/core";
 import { handleRpc, type McpDeps } from "./mcp.js";
+import { nudgeTick } from "./nudge.js";
 import { checkPoolList, openRuntime, realClock, refreshKeyStatus, type DataConfig, type Env } from "@tailcall/data";
 import {
   b1FromCounts,
@@ -418,6 +419,7 @@ export function makeHandler(baseRates: BaseRates) {
   return async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (url.searchParams.has("mcp")) return mcpRoute(req, res, baseRates);
+    if (url.searchParams.has("tick")) return send(res, 200, await nudgeTick(process.env));
     if (req.method !== "GET") return send(res, 405, { ok: false, error: "GET only." });
     if (url.searchParams.has("samples")) {
       if (samplesCache && Date.now() - samplesCache.at < SAMPLES_TTL_MS) return send(res, 200, { ok: true, pools: samplesCache.pools });

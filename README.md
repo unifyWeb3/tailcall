@@ -5,7 +5,7 @@
 # Tailcall
 
 [![MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
-![tests](https://img.shields.io/badge/tests-252%20passing-2FA46A)
+![tests](https://img.shields.io/badge/tests-258%20passing-2FA46A)
 ![network](https://img.shields.io/badge/network-Solana%20devnet-9945FF)
 ![data](https://img.shields.io/badge/data-CoinGecko%20on--chain%20API-8DC63F)
 [![live](https://img.shields.io/badge/live-tailcall.vercel.app-111111)](https://tailcall.vercel.app)
@@ -94,7 +94,7 @@ What you can do with it:
 | Production agent authority | [`EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD`](https://explorer.solana.com/address/EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD?cluster=devnet) |
 | Rehearsal agent authority (demo key, labelled on the page) | [`5wzEzpDFarqpnxT1mUGh6aapPJumzUJ2dJNQJQ4aC18w`](https://explorer.solana.com/address/5wzEzpDFarqpnxT1mUGh6aapPJumzUJ2dJNQJQ4aC18w?cluster=devnet) |
 | Live app | <https://tailcall.vercel.app> |
-| Sealing worker | [`.github/workflows/tick.yml`](.github/workflows/tick.yml), every 13 minutes |
+| Sealing worker | [`.github/workflows/tick.yml`](.github/workflows/tick.yml), every 13 minutes; a nudge (`apps/web/src/nudge.ts`) re-dispatches it when GitHub's schedule is late (D90) |
 | Decision log | [`docs/DECISIONS.md`](docs/DECISIONS.md) |
 | Claims committed before the data | [`docs/CLAIM_LEDGER.md`](docs/CLAIM_LEDGER.md) |
 
@@ -348,7 +348,7 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
 git clone https://github.com/unifyWeb3/tailcall && cd tailcall
 pnpm install
 cp .env.example .env          # placeholders only; .env is git-ignored
-SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 252 tests; no network
+SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 258 tests; no network
 pnpm verify --strict          # checks every sealed call against devnet; no key, no funds
 ```
 
