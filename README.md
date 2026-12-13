@@ -5,7 +5,7 @@
 # Tailcall
 
 [![MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
-![tests](https://img.shields.io/badge/tests-228%20passing-2FA46A)
+![tests](https://img.shields.io/badge/tests-244%20passing-2FA46A)
 ![network](https://img.shields.io/badge/network-Solana%20devnet-9945FF)
 ![data](https://img.shields.io/badge/data-CoinGecko%20on--chain%20API-8DC63F)
 [![live](https://img.shields.io/badge/live-tailcall.vercel.app-111111)](https://tailcall.vercel.app)
@@ -27,6 +27,7 @@ independent project, not affiliated with or endorsed by CoinGecko.
 
 ---
 
+- [For judges](#for-judges)
 - [What Tailcall is](#what-tailcall-is)
 - [Demo video](#demo-video)
 - [Screenshots](#screenshots)
@@ -40,6 +41,22 @@ independent project, not affiliated with or endorsed by CoinGecko.
 - [Run it locally](#run-it-locally)
 - [Data and terms](#data-and-terms)
 - [Licence](#licence)
+
+## For judges
+
+| You want to | Do this |
+| --- | --- |
+| See it work in under a minute | Open <https://tailcall.vercel.app>, pick a sample pool, press Check |
+| See the sealed record | <https://tailcall.vercel.app/#record>: every call, read from Solana devnet in your browser |
+| Verify a result without trusting us | Press `Copy guardrail JSON`, save it, run `node scripts/verify-receipt.mjs receipt.json` |
+| Re-derive the record from the chain | `pnpm verify --strict` (no key, no funds) |
+| Run the tests | `SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci` |
+| Call it from an agent | [`apps/web/public/llms.txt`](apps/web/public/llms.txt), served at <https://tailcall.vercel.app/llms.txt> |
+| Watch the 3-minute story | [Demo video](#demo-video) |
+
+A three-minute path: check a pool and flip the risk policy; copy the receipt and verify it; open
+the sealed record and the program on the explorer; read the shadow record and the calibration
+table under [Results](#results).
 
 ## What Tailcall is
 
@@ -304,12 +321,14 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
 git clone https://github.com/unifyWeb3/tailcall && cd tailcall
 pnpm install
 cp .env.example .env          # placeholders only; .env is git-ignored
-pnpm ci                       # secret scan, no-any check, typecheck, 228 tests; no network
+SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 244 tests; no network
 pnpm verify --strict          # checks every sealed call against devnet; no key, no funds
 ```
 
 `.env.example` has empty values for both API keys and a safe default for `CALIBRATION_K`, so the
-test suite and `pnpm verify` run with the copied file as it is.
+test suite and `pnpm verify` run with the copied file as it is. The secret scan checks your real
+keys when `.env` holds them and refuses to run with none, so a fresh clone sets
+`SECRET_SCAN_ALLOW_NO_VALUES=1` (pattern checks still run).
 
 ### Run the check page
 
