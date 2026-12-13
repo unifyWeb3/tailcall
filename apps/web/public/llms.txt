@@ -21,7 +21,9 @@ are the same thing over plain HTTP.
    - `NO_CRASH_1H`: the lowest price in the next hour stays at or above half of the last complete
      minute's close.
    `p_bps` is the calibrated probability of YES in basis points (5490 = 54.9%).
-3. Apply your policy. Both rules must clear your threshold and have `decision: "call"`:
+3. Apply your policy. Both rules must clear your threshold and have `decision: "call"`, and
+   `security.blocks` must be empty (an active mint or freeze authority, a honeypot flag, top-10
+   holders at 50% or more, or missing security data each block under every policy):
    Conservative 75%, Balanced 60%, Speculative 45%. If either rule has `p_bps: null`, or a
    decision other than `call`, the answer is BLOCK. Missing data is never a pass.
 4. A BLOCK means your policy says do not proceed. A PASS is a probability that can be wrong, not a

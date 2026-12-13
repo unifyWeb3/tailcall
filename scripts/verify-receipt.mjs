@@ -9,8 +9,10 @@
 //     arithmetic as packages/agent/src/calibration.ts, mirrored here so the
 //     check needs no build and no dependencies)
 //   - p_pct, clears_policy and the PASS/BLOCK decision match the recomputation
+//   - the token-security blocks recompute from the four facts in `security` (mirror of
+//     apps/web/src/security.ts) and the decision is BLOCK whenever any block applies
 //   - receiptSha256 is the SHA-256 of the canonical receipt core
-//     (apps/web/src/check.ts receiptCanonical, mirrored here)
+//     (apps/web/src/check.ts receiptCanonical, version 2, mirrored here)
 // A receipt older than two hours still verifies (the hash proves integrity, not
 // freshness) but prints a warning on stderr.
 //
@@ -21,6 +23,21 @@ import { readFileSync } from "node:fs";
 const PROGRAM_ID = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB";
 const P_BPS_MIN = 100;
 const P_BPS_MAX = 9900;
+const TOP10_BLOCK_PCT = 50;
+
+const known = (x) => typeof x === "string" && x !== "";
+const authorityActive = (x) => x !== "no" && x !== "false";
+// Mirror of securityBlocks in apps/web/src/security.ts: missing data never passes.
+function securityBlocks(s) {
+  const out = [];
+  const top10 = known(s.top10_holders_pct) ? Number(s.top10_holders_pct) : NaN;
+  if (!known(s.mint_authority) || !known(s.freeze_authority) || !Number.isFinite(top10)) out.push("SECURITY_DATA_MISSING");
+  if (known(s.mint_authority) && authorityActive(s.mint_authority)) out.push("MINT_AUTHORITY_ACTIVE");
+  if (known(s.freeze_authority) && authorityActive(s.freeze_authority)) out.push("FREEZE_AUTHORITY_ACTIVE");
+  if (s.is_honeypot === "yes" || s.is_honeypot === "true") out.push("HONEYPOT_FLAGGED");
+  if (Number.isFinite(top10) && top10 >= TOP10_BLOCK_PCT) out.push("TOP10_HOLDERS_AT_LEAST_50_PCT");
+  return out;
+}
 
 function calibrate(rawBps, b1Bps, kE4) {
   if (kE4 === 10_000) return rawBps;
@@ -33,13 +50,14 @@ function calibrate(rawBps, b1Bps, kE4) {
 
 function canonicalOf(r) {
   return JSON.stringify({
-    v: 1,
+    v: 2,
     pool: r.pool,
     base_token: r.baseToken,
     calibration_k: String(r.calibrationK),
     generated_at: r.checkedAt,
     model: r.model ?? null,
     rules: r.rules.map((x) => [x.rule, x.p_bps, x.raw_p_bps, x.b1_bps, x.gates]),
+    security: [r.security.mint_authority ?? null, r.security.freeze_authority ?? null, r.security.is_honeypot ?? null, r.security.top10_holders_pct ?? null],
   });
 }
 
@@ -47,7 +65,7 @@ export function verifyReceipt(r) {
   const failures = [];
   const warnings = [];
   if (r === null || typeof r !== "object" || Array.isArray(r)) return { failures: ["receipt is not a JSON object"], warnings };
-  for (const k of ["pool", "policy", "decision", "rules", "calibrationK", "checkedAt", "programId", "baseToken", "model", "receiptSha256"]) {
+  for (const k of ["pool", "policy", "decision", "rules", "calibrationK", "checkedAt", "programId", "baseToken", "model", "security", "receiptSha256"]) {
     if (!(k in r)) failures.push(`missing field: ${k}`);
   }
   if (failures.length) return { failures, warnings };
@@ -56,6 +74,20 @@ export function verifyReceipt(r) {
   const K = r.calibrationK;
   const kE4 = typeof K === "number" ? Math.round(K * 10_000) : NaN;
   if (!(K >= 0 && K <= 1) || Math.abs(K * 10_000 - kE4) > 1e-9) failures.push(`calibrationK ${K} is not a decimal in [0, 1] with at most 4 decimals`);
+  const secOk = r.security !== null && typeof r.security === "object" && !Array.isArray(r.security);
+  let secBlocks = [];
+  if (!secOk) {
+    failures.push("security is not an object");
+  } else {
+    for (const k of ["mint_authority", "freeze_authority", "is_honeypot", "top10_holders_pct"]) {
+      if (!(k in r.security)) failures.push(`security.${k} is missing`);
+    }
+    secBlocks = securityBlocks(r.security);
+    const claimed = Array.isArray(r.security.blocks) ? r.security.blocks : null;
+    if (claimed === null || claimed.length !== secBlocks.length || claimed.some((b, i) => b !== secBlocks[i])) {
+      failures.push(`security.blocks ${JSON.stringify(claimed)} does not match recomputation ${JSON.stringify(secBlocks)}`);
+    }
+  }
   const threshold = r.policy && typeof r.policy === "object" ? r.policy.threshold_pct : undefined;
   if (typeof threshold !== "number") failures.push("policy.threshold_pct is not a number");
   if (Array.isArray(r.rules)) {
@@ -73,14 +105,14 @@ export function verifyReceipt(r) {
     }
     if (typeof threshold === "number" && r.rules.length > 0) {
       const scored = r.rules.some((x) => x.p_bps !== null);
-      const pass = scored && r.rules.every((x) => x.p_bps !== null && x.p_bps / 100 >= threshold && x.gates === "call");
+      const pass = scored && r.rules.every((x) => x.p_bps !== null && x.p_bps / 100 >= threshold && x.gates === "call") && secBlocks.length === 0;
       const expectedDecision = pass ? "PASS" : "BLOCK";
-      if (r.decision !== expectedDecision) failures.push(`decision is ${r.decision}, recomputation from rules and threshold gives ${expectedDecision}`);
+      if (r.decision !== expectedDecision) failures.push(`decision is ${r.decision}, recomputation from rules, threshold and token security gives ${expectedDecision}`);
     }
   }
   if (typeof r.receiptSha256 !== "string" || !/^[0-9a-f]{64}$/.test(r.receiptSha256)) {
     failures.push("receiptSha256 is not a lowercase SHA-256 hex string");
-  } else if (Array.isArray(r.rules)) {
+  } else if (Array.isArray(r.rules) && secOk) {
     const actual = createHash("sha256").update(canonicalOf(r), "utf8").digest("hex");
     if (actual !== r.receiptSha256) failures.push(`receiptSha256 ${r.receiptSha256} does not match recomputed canonical hash ${actual} (the receipt was edited, or was not issued by this check page)`);
   }
@@ -118,6 +150,7 @@ async function main() {
   console.log("VERIFIES");
   console.log(`pool     ${receipt.pool}`);
   console.log(`decision ${receipt.decision} at ${receipt.policy.name} (${receipt.policy.threshold_pct}%)`);
+  console.log(`security ${receipt.security.blocks.length ? receipt.security.blocks.join(", ") : "no blocks"}`);
   console.log(`receipt  sha256:${receipt.receiptSha256}`);
   process.exit(0);
 }
