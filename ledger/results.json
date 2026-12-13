@@ -3,8 +3,8 @@
   "generated_by": "pnpm results (packages/core/src/results.ts)",
   "program": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
   "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
-  "as_of": 1797192995,
-  "as_of_utc": "2026-12-13T20:16:35.000Z",
+  "as_of": 1797197796,
+  "as_of_utc": "2026-12-13T21:36:36.000Z",
   "cutoff": 1797249600,
   "final": false,
   "definitions": {
@@ -22,71 +22,71 @@
     }
   },
   "counts": {
-    "calls_committed": 32,
-    "call_accounts": 32,
-    "ledger_records": 26,
-    "sealed_as_of": 32
+    "calls_committed": 35,
+    "call_accounts": 35,
+    "ledger_records": 32,
+    "sealed_as_of": 35
   },
   "rules": {
     "LP_HOLD_1H": {
       "rule_id": 1,
-      "sealed": 19,
-      "resolved": 7,
-      "yes": 5,
+      "sealed": 20,
+      "resolved": 12,
+      "yes": 10,
       "no": 2,
       "unresolvable": 7,
       "unresolvable_codes": {
         "API": 7
       },
       "never_revealed": [],
-      "pending": 5,
-      "scored": 7,
-      "bs_model_e8": "32739000",
-      "bs_b1_e8": "56973650",
+      "pending": 1,
+      "scored": 12,
+      "bs_model_e8": "25100495",
+      "bs_b1_e8": "37372260",
       "bs_b0_e8": "25000000",
-      "bss": 0.425366,
+      "bss": 0.328366,
       "bss_ci95": {
-        "lo": 0.160178,
-        "hi": 0.589752
+        "lo": -0.044926,
+        "hi": 0.532013
       },
-      "bss_vs_b0": -0.30956,
-      "bss_b1_leave_one_out": -0.178739,
-      "w": 0.259259,
-      "bss_shrunk": 0.11028,
+      "bss_vs_b0": -0.00402,
+      "bss_b1_leave_one_out": -0.518605,
+      "w": 0.375,
+      "bss_shrunk": 0.123137,
       "sensitivity": {
-        "void_as_yes": 0.409522,
-        "void_as_no": 0.169177
+        "void_as_yes": 0.319316,
+        "void_as_no": 0.14018
       },
       "evaluable": false
     },
     "NO_CRASH_1H": {
       "rule_id": 2,
-      "sealed": 13,
-      "resolved": 5,
-      "yes": 4,
+      "sealed": 15,
+      "resolved": 6,
+      "yes": 5,
       "no": 1,
       "unresolvable": 6,
       "unresolvable_codes": {
         "API": 6
       },
       "never_revealed": [],
-      "pending": 2,
-      "scored": 5,
-      "bs_model_e8": "25248540",
-      "bs_b1_e8": "29606000",
+      "pending": 3,
+      "scored": 6,
+      "bs_model_e8": "21115266",
+      "bs_b1_e8": "24673333",
       "bs_b0_e8": "25000000",
-      "bss": 0.147182,
+      "bss": 0.144207,
       "bss_ci95": {
-        "lo": 0.123511,
-        "hi": 0.181777
+        "lo": 0.094814,
+        "hi": 0.177371
       },
-      "bss_vs_b0": -0.009942,
-      "bss_b1_leave_one_out": -0.02628,
-      "w": 0.2,
-      "bss_shrunk": 0.029436,
+      "bss_vs_b0": 0.155389,
+      "bss_b1_leave_one_out": -0.073567,
+      "w": 0.230769,
+      "bss_shrunk": 0.033279,
       "sensitivity": {
-        "void_as_yes": 0.11451,
-        "void_as_no": 0.026599
+        "void_as_yes": 0.113033,
+        "void_as_no": 0.025126
       },
       "evaluable": false
     }
@@ -99,8 +99,8 @@
     "C2": {
       "status": "not evaluable",
       "provisional": true,
-      "sealed": 32,
-      "with_grounding_record": 26
+      "sealed": 35,
+      "with_grounding_record": 32
     },
     "C3": {
       "status": "not evaluable"
@@ -108,7 +108,7 @@
     "C4": {
       "status": "falsified",
       "provisional": true,
-      "sealed": 32,
+      "sealed": 35,
       "counts_match": false
     },
     "C5": {
@@ -445,54 +445,54 @@
     {
       "call_id": "18232408981619693745",
       "rule": "LP_HOLD_1H",
-      "category": "pending",
+      "category": "resolved",
       "t0": 1797189300,
       "horizon_ts": 1797192900,
       "p_bps": 3820,
-      "outcome": null,
+      "outcome": 1,
       "unresolvable_code": null,
       "b1_bps": 6667,
-      "brier_e8": null,
-      "b1_brier_e8": null
+      "brier_e8": "38192400",
+      "b1_brier_e8": "11108889"
     },
     {
       "call_id": "15512742318915162100",
       "rule": "LP_HOLD_1H",
-      "category": "pending",
+      "category": "resolved",
       "t0": 1797189420,
       "horizon_ts": 1797193020,
-      "p_bps": null,
-      "outcome": null,
+      "p_bps": 6850,
+      "outcome": 1,
       "unresolvable_code": null,
       "b1_bps": 6667,
-      "brier_e8": null,
-      "b1_brier_e8": null
+      "brier_e8": "9922500",
+      "b1_brier_e8": "11108889"
     },
     {
       "call_id": "15981538416731216222",
       "rule": "NO_CRASH_1H",
-      "category": "pending",
+      "category": "resolved",
       "t0": 1797189420,
       "horizon_ts": 1797193020,
-      "p_bps": null,
-      "outcome": null,
+      "p_bps": 9330,
+      "outcome": 1,
       "unresolvable_code": null,
       "b1_bps": 9900,
-      "brier_e8": null,
-      "b1_brier_e8": null
+      "brier_e8": "448900",
+      "b1_brier_e8": "10000"
     },
     {
       "call_id": "11377499427305660069",
       "rule": "LP_HOLD_1H",
-      "category": "pending",
+      "category": "resolved",
       "t0": 1797190140,
       "horizon_ts": 1797193740,
-      "p_bps": null,
-      "outcome": null,
+      "p_bps": 6920,
+      "outcome": 1,
       "unresolvable_code": null,
       "b1_bps": 6667,
-      "brier_e8": null,
-      "b1_brier_e8": null
+      "brier_e8": "9486400",
+      "b1_brier_e8": "11108889"
     },
     {
       "call_id": "17056427622024349459",
@@ -500,7 +500,7 @@
       "category": "pending",
       "t0": 1797190140,
       "horizon_ts": 1797193740,
-      "p_bps": null,
+      "p_bps": 9090,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 9900,
@@ -510,26 +510,65 @@
     {
       "call_id": "12107740862565292365",
       "rule": "LP_HOLD_1H",
-      "category": "pending",
+      "category": "resolved",
       "t0": 1797193080,
       "horizon_ts": 1797196680,
-      "p_bps": null,
-      "outcome": null,
+      "p_bps": 7279,
+      "outcome": 1,
       "unresolvable_code": null,
       "b1_bps": 7143,
-      "brier_e8": null,
-      "b1_brier_e8": null
+      "brier_e8": "7403841",
+      "b1_brier_e8": "8162449"
     },
     {
       "call_id": "12108439041457554642",
       "rule": "LP_HOLD_1H",
-      "category": "pending",
+      "category": "resolved",
       "t0": 1797193080,
       "horizon_ts": 1797196680,
+      "p_bps": 7349,
+      "outcome": 1,
+      "unresolvable_code": null,
+      "b1_bps": 7143,
+      "brier_e8": "7027801",
+      "b1_brier_e8": "8162449"
+    },
+    {
+      "call_id": "8016386319299402783",
+      "rule": "NO_CRASH_1H",
+      "category": "pending",
+      "t0": 1797197880,
+      "horizon_ts": 1797201480,
       "p_bps": null,
       "outcome": null,
       "unresolvable_code": null,
-      "b1_bps": 7143,
+      "b1_bps": 8333,
+      "brier_e8": null,
+      "b1_brier_e8": null
+    },
+    {
+      "call_id": "4900936193358790497",
+      "rule": "LP_HOLD_1H",
+      "category": "pending",
+      "t0": 1797197940,
+      "horizon_ts": 1797201540,
+      "p_bps": null,
+      "outcome": null,
+      "unresolvable_code": null,
+      "b1_bps": 8333,
+      "brier_e8": null,
+      "b1_brier_e8": null
+    },
+    {
+      "call_id": "14447863043977325561",
+      "rule": "NO_CRASH_1H",
+      "category": "pending",
+      "t0": 1797197940,
+      "horizon_ts": 1797201540,
+      "p_bps": null,
+      "outcome": null,
+      "unresolvable_code": null,
+      "b1_bps": 8333,
       "brier_e8": null,
       "b1_brier_e8": null
     }
