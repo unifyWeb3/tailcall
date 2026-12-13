@@ -5576,6 +5576,19 @@ import { readFileSync } from "node:fs";
 var PROGRAM_ID = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB";
 var P_BPS_MIN2 = 100;
 var P_BPS_MAX2 = 9900;
+var TOP10_BLOCK_PCT = 50;
+var known = (x) => typeof x === "string" && x !== "";
+var authorityActive = (x) => x !== "no" && x !== "false";
+function securityBlocks(s) {
+  const out = [];
+  const top10 = known(s.top10_holders_pct) ? Number(s.top10_holders_pct) : NaN;
+  if (!known(s.mint_authority) || !known(s.freeze_authority) || !Number.isFinite(top10)) out.push("SECURITY_DATA_MISSING");
+  if (known(s.mint_authority) && authorityActive(s.mint_authority)) out.push("MINT_AUTHORITY_ACTIVE");
+  if (known(s.freeze_authority) && authorityActive(s.freeze_authority)) out.push("FREEZE_AUTHORITY_ACTIVE");
+  if (s.is_honeypot === "yes" || s.is_honeypot === "true") out.push("HONEYPOT_FLAGGED");
+  if (Number.isFinite(top10) && top10 >= TOP10_BLOCK_PCT) out.push("TOP10_HOLDERS_AT_LEAST_50_PCT");
+  return out;
+}
 function calibrate(rawBps, b1Bps2, kE4) {
   if (kE4 === 1e4) return rawBps;
   const num = kE4 * (rawBps - b1Bps2);
@@ -5586,20 +5599,21 @@ function calibrate(rawBps, b1Bps2, kE4) {
 }
 function canonicalOf(r) {
   return JSON.stringify({
-    v: 1,
+    v: 2,
     pool: r.pool,
     base_token: r.baseToken,
     calibration_k: String(r.calibrationK),
     generated_at: r.checkedAt,
     model: r.model ?? null,
-    rules: r.rules.map((x) => [x.rule, x.p_bps, x.raw_p_bps, x.b1_bps, x.gates])
+    rules: r.rules.map((x) => [x.rule, x.p_bps, x.raw_p_bps, x.b1_bps, x.gates]),
+    security: [r.security.mint_authority ?? null, r.security.freeze_authority ?? null, r.security.is_honeypot ?? null, r.security.top10_holders_pct ?? null]
   });
 }
 function verifyReceipt(r) {
   const failures = [];
   const warnings = [];
   if (r === null || typeof r !== "object" || Array.isArray(r)) return { failures: ["receipt is not a JSON object"], warnings };
-  for (const k of ["pool", "policy", "decision", "rules", "calibrationK", "checkedAt", "programId", "baseToken", "model", "receiptSha256"]) {
+  for (const k of ["pool", "policy", "decision", "rules", "calibrationK", "checkedAt", "programId", "baseToken", "model", "security", "receiptSha256"]) {
     if (!(k in r)) failures.push(`missing field: ${k}`);
   }
   if (failures.length) return { failures, warnings };
@@ -5608,6 +5622,20 @@ function verifyReceipt(r) {
   const K = r.calibrationK;
   const kE4 = typeof K === "number" ? Math.round(K * 1e4) : NaN;
   if (!(K >= 0 && K <= 1) || Math.abs(K * 1e4 - kE4) > 1e-9) failures.push(`calibrationK ${K} is not a decimal in [0, 1] with at most 4 decimals`);
+  const secOk = r.security !== null && typeof r.security === "object" && !Array.isArray(r.security);
+  let secBlocks = [];
+  if (!secOk) {
+    failures.push("security is not an object");
+  } else {
+    for (const k of ["mint_authority", "freeze_authority", "is_honeypot", "top10_holders_pct"]) {
+      if (!(k in r.security)) failures.push(`security.${k} is missing`);
+    }
+    secBlocks = securityBlocks(r.security);
+    const claimed = Array.isArray(r.security.blocks) ? r.security.blocks : null;
+    if (claimed === null || claimed.length !== secBlocks.length || claimed.some((b, i) => b !== secBlocks[i])) {
+      failures.push(`security.blocks ${JSON.stringify(claimed)} does not match recomputation ${JSON.stringify(secBlocks)}`);
+    }
+  }
   const threshold = r.policy && typeof r.policy === "object" ? r.policy.threshold_pct : void 0;
   if (typeof threshold !== "number") failures.push("policy.threshold_pct is not a number");
   if (Array.isArray(r.rules)) {
@@ -5625,14 +5653,14 @@ function verifyReceipt(r) {
     }
     if (typeof threshold === "number" && r.rules.length > 0) {
       const scored = r.rules.some((x) => x.p_bps !== null);
-      const pass = scored && r.rules.every((x) => x.p_bps !== null && x.p_bps / 100 >= threshold && x.gates === "call");
+      const pass = scored && r.rules.every((x) => x.p_bps !== null && x.p_bps / 100 >= threshold && x.gates === "call") && secBlocks.length === 0;
       const expectedDecision = pass ? "PASS" : "BLOCK";
-      if (r.decision !== expectedDecision) failures.push(`decision is ${r.decision}, recomputation from rules and threshold gives ${expectedDecision}`);
+      if (r.decision !== expectedDecision) failures.push(`decision is ${r.decision}, recomputation from rules, threshold and token security gives ${expectedDecision}`);
     }
   }
   if (typeof r.receiptSha256 !== "string" || !/^[0-9a-f]{64}$/.test(r.receiptSha256)) {
     failures.push("receiptSha256 is not a lowercase SHA-256 hex string");
-  } else if (Array.isArray(r.rules)) {
+  } else if (Array.isArray(r.rules) && secOk) {
     const actual = createHash("sha256").update(canonicalOf(r), "utf8").digest("hex");
     if (actual !== r.receiptSha256) failures.push(`receiptSha256 ${r.receiptSha256} does not match recomputed canonical hash ${actual} (the receipt was edited, or was not issued by this check page)`);
   }
@@ -5679,6 +5707,7 @@ async function main() {
   console.log("VERIFIES");
   console.log(`pool     ${receipt.pool}`);
   console.log(`decision ${receipt.decision} at ${receipt.policy.name} (${receipt.policy.threshold_pct}%)`);
+  console.log(`security ${receipt.security.blocks.length ? receipt.security.blocks.join(", ") : "no blocks"}`);
   console.log(`receipt  sha256:${receipt.receiptSha256}`);
   process.exit(0);
 }
@@ -5696,7 +5725,7 @@ function guardrailReceipt(r, policy) {
   const p = POLICIES[policy];
   const clears = (x) => x.p_bps !== null && x.p_bps / 100 >= p.threshold_pct;
   const scored = r.rules.some((x) => x.p_bps !== null);
-  const pass = scored && r.rules.every((x) => clears(x) && x.decision === "call");
+  const pass = scored && r.rules.every((x) => clears(x) && x.decision === "call") && r.security.blocks.length === 0;
   return {
     pool: r.pool,
     policy: { name: p.name, threshold_pct: p.threshold_pct },
@@ -5717,13 +5746,14 @@ function guardrailReceipt(r, policy) {
     programId: PROGRAM_ID2,
     baseToken: r.base_token,
     model: r.model,
+    security: { mint_authority: r.security.mint_authority, freeze_authority: r.security.freeze_authority, is_honeypot: r.security.is_honeypot, top10_holders_pct: r.security.top10_holders_pct, blocks: r.security.blocks },
     receiptSha256: r.receipt_hash
   };
 }
 var TOOLS = [
   {
     name: "check_pool",
-    description: "One-hour risk check for a Solana DEX pool, read through the CoinGecko on-chain API. Returns two calibrated probabilities (LP_HOLD_1H: LPs remove less than USD 5,000 in the next hour; NO_CRASH_1H: the lowest price stays at or above half of the last close) and a PASS or BLOCK under the chosen risk policy, as a guardrail receipt that verify_receipt can check. Takes up to about a minute. Forecasts only, not financial advice. Data provided by CoinGecko.",
+    description: "One-hour risk check for a Solana DEX pool, read through the CoinGecko on-chain API. Returns two calibrated probabilities (LP_HOLD_1H: LPs remove less than USD 5,000 in the next hour; NO_CRASH_1H: the lowest price stays at or above half of the last close) and a PASS or BLOCK under the chosen risk policy, as a guardrail receipt that verify_receipt can check. The token must also clear four security checks (mint and freeze authority revoked, no honeypot flag, top 10 holders under 50%) or the result is a BLOCK whatever the probabilities. Takes up to about a minute. Forecasts only, not financial advice. Data provided by CoinGecko.",
     inputSchema: {
       type: "object",
       properties: {
@@ -5848,6 +5878,27 @@ async function nudgeTick(env, fetchFn = fetch, nowMs = Date.now()) {
   } catch {
     return { ok: false, action: "error" };
   }
+}
+
+// apps/web/src/security.ts
+init_define_BASE_RATES();
+var TOP10_BLOCK_PCT2 = 50;
+var known2 = (v) => v !== null && v !== "";
+var authorityActive2 = (v) => v !== "no" && v !== "false";
+function securityBlocks2(f) {
+  const out = [];
+  const top10 = known2(f.top10_holders_pct) ? Number(f.top10_holders_pct) : NaN;
+  if (!known2(f.mint_authority) || !known2(f.freeze_authority) || !Number.isFinite(top10)) out.push("SECURITY_DATA_MISSING");
+  if (known2(f.mint_authority) && authorityActive2(f.mint_authority)) out.push("MINT_AUTHORITY_ACTIVE");
+  if (known2(f.freeze_authority) && authorityActive2(f.freeze_authority)) out.push("FREEZE_AUTHORITY_ACTIVE");
+  if (f.is_honeypot === "yes" || f.is_honeypot === "true") out.push("HONEYPOT_FLAGGED");
+  if (Number.isFinite(top10) && top10 >= TOP10_BLOCK_PCT2) out.push("TOP10_HOLDERS_AT_LEAST_50_PCT");
+  return out;
+}
+function securityOf(features) {
+  const v = (name) => features.find((f) => f.name === name)?.value ?? null;
+  const facts = { mint_authority: v("mint_authority"), freeze_authority: v("freeze_authority"), is_honeypot: v("is_honeypot"), top10_holders_pct: v("top10_holders_pct") };
+  return { ...facts, blocks: securityBlocks2(facts) };
 }
 
 // packages/data/src/index.ts
@@ -6270,7 +6321,7 @@ var EvidenceStore = class _EvidenceStore {
     const now = this.clock.nowMs();
     const cutoff = now - maxAgeMs;
     const stale = this.db.prepare(`SELECT body_mac FROM evidence GROUP BY body_mac HAVING MAX(fetched_at_ms) < ? AND SUM(purged_at_ms IS NULL) > 0`).all(cutoff);
-    const known = new Set(this.db.prepare(`SELECT DISTINCT body_mac FROM evidence`).all().map((r) => r.body_mac));
+    const known3 = new Set(this.db.prepare(`SELECT DISTINCT body_mac FROM evidence`).all().map((r) => r.body_mac));
     let filesDeleted = 0;
     let rowsMarked = 0;
     const mark = this.db.prepare(`UPDATE evidence SET purged_at_ms = ? WHERE body_mac = ? AND purged_at_ms IS NULL`);
@@ -6280,7 +6331,7 @@ var EvidenceStore = class _EvidenceStore {
     }
     for (const f of readdirSync(this.dir)) {
       const isTmp = f.startsWith(".") && f.endsWith(".tmp");
-      const orphan = f.endsWith(SUFFIX) && !known.has(f.slice(0, -SUFFIX.length));
+      const orphan = f.endsWith(SUFFIX) && !known3.has(f.slice(0, -SUFFIX.length));
       if ((isTmp || orphan) && this.unlinkIfExists(join2(this.dir, f))) filesDeleted++;
     }
     return { filesDeleted, rowsMarked };
@@ -27945,13 +27996,14 @@ function kText(kE4) {
 }
 function receiptCanonical(core) {
   return JSON.stringify({
-    v: 1,
+    v: 2,
     pool: core.pool,
     base_token: core.base_token,
     calibration_k: core.calibration_k,
     generated_at: core.generated_at,
     model: core.model,
-    rules: core.rules.map((r) => [r.rule, r.p_bps, r.raw_p_bps, r.b1_bps, r.decision])
+    rules: core.rules.map((r) => [r.rule, r.p_bps, r.raw_p_bps, r.b1_bps, r.decision]),
+    security: [core.security.mint_authority, core.security.freeze_authority, core.security.is_honeypot, core.security.top10_holders_pct]
   });
 }
 function receiptHash(core) {
@@ -27982,6 +28034,7 @@ function toResult(card, kE4, b1, baseToken) {
       skeptic_veto: d?.skeptic ? d.skeptic.veto : null
     };
   });
+  const security = securityOf(card.features);
   return {
     ok: true,
     pool: card.pool,
@@ -27993,7 +28046,8 @@ function toResult(card, kE4, b1, baseToken) {
     generated_at: card.generated_at,
     model: card.model,
     calibration_k: kText(kE4),
-    receipt_hash: receiptHash({ pool: card.pool, base_token: baseToken, calibration_k: kText(kE4), generated_at: card.generated_at, model: card.model, rules }),
+    receipt_hash: receiptHash({ pool: card.pool, base_token: baseToken, calibration_k: kText(kE4), generated_at: card.generated_at, model: card.model, rules, security: { mint_authority: security.mint_authority, freeze_authority: security.freeze_authority, is_honeypot: security.is_honeypot, top10_holders_pct: security.top10_holders_pct } }),
+    security,
     rules,
     features: card.features.map((f) => ({
       name: f.name,

@@ -346,6 +346,16 @@ function evidenceSource(r, names) {
   if (!seen.size) return "No CoinGecko endpoint recorded.";
   return [...seen].map(([endpoint, at]) => `<code>${esc(endpoint)}</code><br>fetched ${esc(at.slice(11, 19))} UTC`).join("<br>");
 }
+// Token-security blocks come from the server (apps/web/src/security.ts); a response without them is
+// treated as missing data, never as a pass.
+const SECURITY_REASONS = {
+  MINT_AUTHORITY_ACTIVE: "the mint authority is still active",
+  FREEZE_AUTHORITY_ACTIVE: "the freeze authority is still active",
+  HONEYPOT_FLAGGED: "CoinGecko flags the token as a honeypot",
+  TOP10_HOLDERS_AT_LEAST_50_PCT: "the top 10 holders own at least 50% of supply",
+  SECURITY_DATA_MISSING: "token security data is unavailable",
+};
+const securityBlocksOf = (r) => (r.security && Array.isArray(r.security.blocks) ? r.security.blocks : ["SECURITY_DATA_MISSING"]);
 function policyEvaluation(r) {
   const policy = policyOf();
   const rows = r.rules.map((x) => {
@@ -353,8 +363,9 @@ function policyEvaluation(r) {
     return { rule: x.rule, pct, clears: pct !== null && pct >= policy.minPct, gates: x.decision === "call" };
   });
   const scored = rows.filter((x) => x.pct !== null);
-  const pass = scored.length > 0 && rows.every((x) => x.pct !== null && x.clears && x.gates);
-  return { policy, rows, pass, hasScore: scored.length > 0 };
+  const security = securityBlocksOf(r);
+  const pass = scored.length > 0 && rows.every((x) => x.pct !== null && x.clears && x.gates) && security.length === 0;
+  return { policy, rows, security, pass, hasScore: scored.length > 0 };
 }
 function renderPolicy(r) {
   const ev = policyEvaluation(r);
@@ -370,7 +381,8 @@ function renderPolicy(r) {
     const gate = x.gates ? "" : " · gates blocked";
     return `<span class="${cls}">${esc(x.rule)} ${compare}${gate}</span>`;
   }).join("");
-  $("policy-verdict").innerHTML = `${tag}<span class="policy-checks">${checks}</span>`;
+  const sec = ev.security.map((b) => `<span class="below">Security: ${esc(SECURITY_REASONS[b] || b)}</span>`).join("");
+  $("policy-verdict").innerHTML = `${tag}<span class="policy-checks">${checks}${sec}</span>`;
 }
 function guardrailReceipt(r, ev) {
   return {
@@ -393,6 +405,7 @@ function guardrailReceipt(r, ev) {
     programId: PROGRAM_ID,
     baseToken: r.base_token,
     model: r.model,
+    security: r.security ? { mint_authority: r.security.mint_authority, freeze_authority: r.security.freeze_authority, is_honeypot: r.security.is_honeypot, top10_holders_pct: r.security.top10_holders_pct, blocks: r.security.blocks } : null,
     receiptSha256: r.receipt_hash,
   };
 }
@@ -490,14 +503,15 @@ function renderActions(r) {
     r.base_token ? `<a class="btn btn-outline btn-sm" href="https://solscan.io/token/${esc(r.base_token)}" target="_blank" rel="noopener">View token on Solscan</a>` : "",
   ].join("");
   const blocked = ev.rows.filter((x) => x.pct === null || !x.clears || !x.gates);
-  const reason = blocked.map((x) => {
+  const securityReasons = ev.security.map((b) => SECURITY_REASONS[b] || b);
+  const reason = [...blocked.map((x) => {
     if (x.pct === null) return `${x.rule} has no forecast`;
     if (!x.clears) return `${x.rule} at ${x.pct.toFixed(1)}% is below ${ev.policy.minPct.toFixed(1)}%`;
     return `${x.rule} is blocked by gates`;
-  }).join("; ");
+  }), ...securityReasons].join("; ");
   const text = ev.pass
-    ? `<strong>Policy pass at ${ev.policy.label}.</strong> Both returned probabilities clear ${ev.policy.minPct.toFixed(1)}% and passed their gates.`
-    : `<strong>Swap guardrail blocked.</strong> ${esc(reason || "This result has no actionable forecast")}.`;
+    ? `<strong>Policy pass at ${ev.policy.label}.</strong> Both returned probabilities clear ${ev.policy.minPct.toFixed(1)}%, passed their gates, and the token security checks are clear.`
+    : `<strong>Swap guardrail blocked.</strong> ${esc((reason || "This result has no actionable forecast").replace(/^./, (c) => c.toUpperCase()))}.`;
   const guard = ev.pass
     ? links
     : `<button type="button" class="btn btn-blocked btn-sm" disabled aria-describedby="policy-verdict">Swap guardrail blocked</button>`;

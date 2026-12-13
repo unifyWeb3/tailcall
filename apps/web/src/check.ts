@@ -15,6 +15,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { deriveSubKeys, sha256Hex, utf8 } from "@tailcall/core";
 import { handleRpc, type McpDeps } from "./mcp.js";
 import { nudgeTick } from "./nudge.js";
+import { securityOf, type Security, type SecurityFacts } from "./security.js";
 import { checkPoolList, openRuntime, realClock, refreshKeyStatus, type DataConfig, type Env } from "@tailcall/data";
 import {
   b1FromCounts,
@@ -83,6 +84,8 @@ export interface CheckResult {
   readonly calibration_k: string;
   /** SHA-256 of the canonical guardrail-receipt core (receiptCanonical): anyone can recompute it from the copied receipt and check it was not edited. */
   readonly receipt_hash: string;
+  /** Token-security facts and the blocks they trigger (security.ts). */
+  readonly security: Security;
   readonly rules: readonly CheckRule[];
   readonly features: readonly CheckFeature[];
   readonly narrative: { readonly summary: string; readonly claims: readonly { readonly text: string; readonly feature: string; readonly value: string }[] } | null;
@@ -127,17 +130,20 @@ export interface ReceiptCore {
   readonly generated_at: string;
   readonly model: string | null;
   readonly rules: readonly { readonly rule: string; readonly p_bps: number | null; readonly raw_p_bps: number | null; readonly b1_bps: number; readonly decision: string }[];
+  /** The four token-security facts the guardrail gates on (security.ts); hashed so they cannot be edited out. */
+  readonly security: SecurityFacts;
 }
 
 export function receiptCanonical(core: ReceiptCore): string {
   return JSON.stringify({
-    v: 1,
+    v: 2,
     pool: core.pool,
     base_token: core.base_token,
     calibration_k: core.calibration_k,
     generated_at: core.generated_at,
     model: core.model,
     rules: core.rules.map((r) => [r.rule, r.p_bps, r.raw_p_bps, r.b1_bps, r.decision]),
+    security: [core.security.mint_authority, core.security.freeze_authority, core.security.is_honeypot, core.security.top10_holders_pct],
   });
 }
 
@@ -178,6 +184,7 @@ export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number, b
       skeptic_veto: d?.skeptic ? d.skeptic.veto : null,
     };
   });
+  const security = securityOf(card.features);
   return {
     ok: true,
     pool: card.pool,
@@ -189,7 +196,8 @@ export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number, b
     generated_at: card.generated_at,
     model: card.model,
     calibration_k: kText(kE4),
-    receipt_hash: receiptHash({ pool: card.pool, base_token: baseToken, calibration_k: kText(kE4), generated_at: card.generated_at, model: card.model, rules }),
+    receipt_hash: receiptHash({ pool: card.pool, base_token: baseToken, calibration_k: kText(kE4), generated_at: card.generated_at, model: card.model, rules, security: { mint_authority: security.mint_authority, freeze_authority: security.freeze_authority, is_honeypot: security.is_honeypot, top10_holders_pct: security.top10_holders_pct } }),
+    security,
     rules,
     features: card.features.map((f) => ({
       name: f.name,

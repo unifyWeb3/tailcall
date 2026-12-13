@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { receiptHash, type ReceiptCore } from "../src/check.js";
 import { guardrailReceipt, handleRpc, type McpDeps } from "../src/mcp.js";
+import type { SecurityBlock } from "../src/security.js";
 
 
 interface Rpc {
@@ -25,6 +26,7 @@ interface Payload {
 
 const POOL = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const MINT = "9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E";
+const CLEAN = { mint_authority: "no", freeze_authority: "no", is_honeypot: "unknown", top10_holders_pct: "22.4944" };
 const core: ReceiptCore = {
   pool: POOL,
   base_token: MINT,
@@ -35,6 +37,7 @@ const core: ReceiptCore = {
     { rule: "LP_HOLD_1H", p_bps: 5490, raw_p_bps: 9900, b1_bps: 5000, decision: "call" },
     { rule: "NO_CRASH_1H", p_bps: 6240, raw_p_bps: 9900, b1_bps: 5833, decision: "call" },
   ],
+  security: CLEAN,
 };
 const result = {
   ok: true as const,
@@ -44,6 +47,7 @@ const result = {
   generated_at: core.generated_at,
   calibration_k: "0.1",
   receipt_hash: receiptHash(core),
+  security: { ...CLEAN, blocks: [] as SecurityBlock[] },
   rules: core.rules.map((r) => ({ ...r, failures: [] as string[] })),
 };
 const deps: McpDeps = { check: async (pool) => (pool === POOL ? { status: 200, body: result } : { status: 400, body: { ok: false, error: "That is not a Solana pool address." } }) };
@@ -90,6 +94,15 @@ describe("check_pool", () => {
     expect(spec.decision).toBe("PASS");
     expect(spec.receipt.receiptSha256).toBe(result.receipt_hash);
     expect(payload(await call("tools/call", { name: "verify_receipt", arguments: { receipt: JSON.stringify(spec.receipt) } })).verdict).toBe("VERIFIES");
+  });
+
+  it("an active mint authority blocks under every policy, and the receipt still verifies", async () => {
+    const dirty = { ...CLEAN, mint_authority: "yes" };
+    const risky = { ...result, security: { ...dirty, blocks: ["MINT_AUTHORITY_ACTIVE" as SecurityBlock] }, receipt_hash: receiptHash({ ...core, security: dirty }) };
+    const r = guardrailReceipt(risky, "speculative");
+    expect(r["decision"]).toBe("BLOCK");
+    const v = payload(await handleRpc({ jsonrpc: "2.0", id: 5, method: "tools/call", params: { name: "verify_receipt", arguments: { receipt: r } } }, "ip", deps));
+    expect(v.verdict).toBe("VERIFIES");
   });
 
   it("a rule without a probability is a BLOCK, and bad input is a tool error", async () => {

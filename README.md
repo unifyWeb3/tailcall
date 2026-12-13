@@ -5,7 +5,7 @@
 # Tailcall
 
 [![MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
-![tests](https://img.shields.io/badge/tests-258%20passing-2FA46A)
+![tests](https://img.shields.io/badge/tests-269%20passing-2FA46A)
 ![network](https://img.shields.io/badge/network-Solana%20devnet-9945FF)
 ![data](https://img.shields.io/badge/data-CoinGecko%20on--chain%20API-8DC63F)
 [![live](https://img.shields.io/badge/live-tailcall.vercel.app-111111)](https://tailcall.vercel.app)
@@ -75,14 +75,19 @@ What you can do with it:
   agent cites against the evidence, and three evidence cards name the CoinGecko endpoint and fetch
   time behind each value.
 - **Apply a risk policy.** Pick Conservative (75%), Balanced (60%) or Speculative (45%). Both rules
-  must clear the threshold and pass their gates. A pass links to Jupiter, GeckoTerminal and
+  must clear the threshold and pass their gates, and the token must clear four security checks
+  read from CoinGecko's token info: the mint authority and the freeze authority are revoked,
+  the honeypot flag is not set to yes, and the top 10 holders own less than 50% of supply. A
+  failed check blocks under every policy, and missing security data blocks too (CoinGecko's
+  usual `unknown` honeypot answer does not). A pass links to Jupiter, GeckoTerminal and
   Solscan; a block shows a disabled `Swap guardrail blocked` action. `Copy guardrail JSON` copies a
   receipt another agent can act on (`pool`, `policy`, `decision`, `rules` with `p_bps`, `raw_p_bps`
   and `b1_bps` per rule, `calibrationK`, `checkedAt`, `programId`, `baseToken`, `model`,
-  `receiptSha256`). The hash covers the pool, both rules' raw and calibrated probabilities, K, the
-  model and the check time, so anyone can tell whether a receipt was edited after it was issued.
+  `security` with the four facts and the blocks they trigger, `receiptSha256`). The hash covers the
+  pool, both rules' raw and calibrated probabilities, K, the security facts, the model and the
+  check time, so anyone can tell whether a receipt was edited after it was issued.
   `pnpm verify:receipt <file>` (or the JSON on stdin) is keyless and recomputes the calibrated p
-  from raw, B1 and K, the policy decision, and the hash, refusing with every reason found when
+  from raw, B1 and K, the security blocks, the policy decision, and the hash, refusing with every reason found when
   they do not match. `Share card` downloads a PNG of the same result.
 - **See the track record.** The page reads every sealed call straight from the Solana program in
   your browser, with wins, losses, pending and unresolvable calls, a raw-account inspector and
@@ -348,7 +353,7 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
 git clone https://github.com/unifyWeb3/tailcall && cd tailcall
 pnpm install
 cp .env.example .env          # placeholders only; .env is git-ignored
-SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 258 tests; no network
+SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 269 tests; no network
 pnpm verify --strict          # checks every sealed call against devnet; no key, no funds
 ```
 

@@ -6,6 +6,7 @@
 // This wraps Tailcall's own API; it is not the CoinGecko MCP server. The check shares the page's
 // rate limits. Data provided by CoinGecko (https://www.coingecko.com/en/api/).
 import { verifyReceipt } from "../../../scripts/verify-receipt.mjs";
+import type { Security } from "./security.js";
 
 export const PROGRAM_ID = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB";
 const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -38,6 +39,7 @@ interface CheckLike {
   readonly generated_at: string;
   readonly calibration_k: string;
   readonly receipt_hash: string;
+  readonly security: Security;
   readonly rules: readonly RuleLike[];
 }
 
@@ -46,7 +48,7 @@ export function guardrailReceipt(r: CheckLike, policy: PolicyKey): Record<string
   const p = POLICIES[policy];
   const clears = (x: RuleLike): boolean => x.p_bps !== null && x.p_bps / 100 >= p.threshold_pct;
   const scored = r.rules.some((x) => x.p_bps !== null);
-  const pass = scored && r.rules.every((x) => clears(x) && x.decision === "call");
+  const pass = scored && r.rules.every((x) => clears(x) && x.decision === "call") && r.security.blocks.length === 0;
   return {
     pool: r.pool,
     policy: { name: p.name, threshold_pct: p.threshold_pct },
@@ -67,6 +69,7 @@ export function guardrailReceipt(r: CheckLike, policy: PolicyKey): Record<string
     programId: PROGRAM_ID,
     baseToken: r.base_token,
     model: r.model,
+    security: { mint_authority: r.security.mint_authority, freeze_authority: r.security.freeze_authority, is_honeypot: r.security.is_honeypot, top10_holders_pct: r.security.top10_holders_pct, blocks: r.security.blocks },
     receiptSha256: r.receipt_hash,
   };
 }
@@ -75,7 +78,7 @@ const TOOLS = [
   {
     name: "check_pool",
     description:
-      "One-hour risk check for a Solana DEX pool, read through the CoinGecko on-chain API. Returns two calibrated probabilities (LP_HOLD_1H: LPs remove less than USD 5,000 in the next hour; NO_CRASH_1H: the lowest price stays at or above half of the last close) and a PASS or BLOCK under the chosen risk policy, as a guardrail receipt that verify_receipt can check. Takes up to about a minute. Forecasts only, not financial advice. Data provided by CoinGecko.",
+      "One-hour risk check for a Solana DEX pool, read through the CoinGecko on-chain API. Returns two calibrated probabilities (LP_HOLD_1H: LPs remove less than USD 5,000 in the next hour; NO_CRASH_1H: the lowest price stays at or above half of the last close) and a PASS or BLOCK under the chosen risk policy, as a guardrail receipt that verify_receipt can check. The token must also clear four security checks (mint and freeze authority revoked, no honeypot flag, top 10 holders under 50%) or the result is a BLOCK whatever the probabilities. Takes up to about a minute. Forecasts only, not financial advice. Data provided by CoinGecko.",
     inputSchema: {
       type: "object",
       properties: {
