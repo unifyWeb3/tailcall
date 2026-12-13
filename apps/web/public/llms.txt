@@ -58,4 +58,4 @@ Prices move, so run it right before you send.
 
 - Source and README: https://github.com/unifyWeb3/tailcall
 - Live app: https://tailcall.vercel.app
-- Demo video: https://www.youtube.com/watch?v=VX0W-hwmsb8
+- Demo video (2:48): https://www.youtube.com/watch?v=VX0W-hwmsb8
