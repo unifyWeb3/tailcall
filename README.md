@@ -243,11 +243,11 @@ No key and no funds are needed for the first two.
 
 ## Results
 
-State on 2026-12-12.
+State on 2026-12-13, 19:14 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative.
 
 | Record | Calls | What it shows |
 | --- | --- | --- |
-| **Production (sealed)** | **0 so far** | The first sealed calls start with the scheduled worker. Every one stays listed, hit or miss |
+| **Production (sealed)** | **28 sealed, 22 revealed, 9 resolved** | Mean Brier 0.259 and BSS +0.42 against the base rate on the 9 resolved calls; 13 unresolvable (CoinGecko data gaps), 6 pending. Nine calls are far too few to claim an edge. Every one stays listed, hit or miss |
 | Rehearsal agent (demo key, devnet) | 6 sealed, 5 resolved | The full commit → reveal → resolve path works on chain. Mean Brier 0.388; not part of the record |
 | Shadow mode (no chain writes) | 135, from 2026-12-06 to 2026-12-07 | The raw agent was overconfident and scored below the base rate |
 
@@ -289,7 +289,7 @@ answer.
 | Part | Real | Simplified, and why |
 | --- | --- | --- |
 | Market data | Live CoinGecko on-chain API, Pro key, server-side only | Two rules and a one-hour horizon, so the record fills in days, not months |
-| The agent | LLM analyst, deterministic verifier, skeptic veto, calibration, on every check and every sealed call | No measured edge over the base rate yet; calibration removes overconfidence, it does not add skill |
+| The agent | LLM analyst, deterministic verifier, skeptic veto, calibration, on every check and every sealed call | Nine resolved calls so far (BSS +0.42 on that sample, too few to conclude); calibration removes overconfidence, it does not add skill |
 | The record | Anchor program on Solana devnet; commit before t0, reveal checked by the program, no edit or close instruction, upgrade authority revoked | Devnet, not mainnet: the record proves timing and integrity, not money at risk |
 | Outcomes | Resolved from CoinGecko liquidity events and candles by a separate resolver key | The resolver is ours; `pnpm recheck` lets anyone re-derive an outcome with their own key |
 | The check page | Runs the same agent code and the same K as the sealed worker | Its answers are not sealed; only the worker's calls enter the record |
@@ -299,6 +299,7 @@ answer.
 
 - Two rules, one-hour horizon, Solana only, devnet records.
 - The shadow record does not show skill over the base rate.
+- 13 sealed calls were marked unresolvable after six hours of CoinGecko API failures for their outcome window. They stay in the record, unscored; the resolver retries for six hours before giving up.
 - The check page's answer is not sealed and not part of the record.
 - Not financial advice.
 
