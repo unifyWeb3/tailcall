@@ -3,8 +3,8 @@
   "generated_by": "pnpm results (packages/core/src/results.ts)",
   "program": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
   "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
-  "as_of": 1797182611,
-  "as_of_utc": "2026-12-13T17:23:31.000Z",
+  "as_of": 1797186728,
+  "as_of_utc": "2026-12-13T18:32:08.000Z",
   "cutoff": 1797249600,
   "final": false,
   "definitions": {
@@ -22,15 +22,15 @@
     }
   },
   "counts": {
-    "calls_committed": 22,
-    "call_accounts": 22,
-    "ledger_records": 18,
-    "sealed_as_of": 22
+    "calls_committed": 23,
+    "call_accounts": 23,
+    "ledger_records": 22,
+    "sealed_as_of": 23
   },
   "rules": {
     "LP_HOLD_1H": {
       "rule_id": 1,
-      "sealed": 13,
+      "sealed": 14,
       "resolved": 3,
       "yes": 1,
       "no": 2,
@@ -39,7 +39,7 @@
         "API": 7
       },
       "never_revealed": [],
-      "pending": 3,
+      "pending": 4,
       "scored": 3,
       "bs_model_e8": "27102466",
       "bs_b1_e8": "73673333",
@@ -99,8 +99,8 @@
     "C2": {
       "status": "not evaluable",
       "provisional": true,
-      "sealed": 22,
-      "with_grounding_record": 18
+      "sealed": 23,
+      "with_grounding_record": 22
     },
     "C3": {
       "status": "not evaluable"
@@ -108,7 +108,7 @@
     "C4": {
       "status": "not evaluable",
       "provisional": true,
-      "sealed": 22,
+      "sealed": 23,
       "counts_match": false
     },
     "C5": {
@@ -357,7 +357,7 @@
       "category": "pending",
       "t0": 1797182760,
       "horizon_ts": 1797186360,
-      "p_bps": null,
+      "p_bps": 3920,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 3333,
@@ -370,7 +370,7 @@
       "category": "pending",
       "t0": 1797182760,
       "horizon_ts": 1797186360,
-      "p_bps": null,
+      "p_bps": 3920,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 3333,
@@ -383,7 +383,7 @@
       "category": "pending",
       "t0": 1797182760,
       "horizon_ts": 1797186360,
-      "p_bps": null,
+      "p_bps": 9670,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 9900,
@@ -396,6 +396,19 @@
       "category": "pending",
       "t0": 1797182820,
       "horizon_ts": 1797186420,
+      "p_bps": 3920,
+      "outcome": null,
+      "unresolvable_code": null,
+      "b1_bps": 3333,
+      "brier_e8": null,
+      "b1_brier_e8": null
+    },
+    {
+      "call_id": "6029617463790386928",
+      "rule": "LP_HOLD_1H",
+      "category": "pending",
+      "t0": 1797186900,
+      "horizon_ts": 1797190500,
       "p_bps": null,
       "outcome": null,
       "unresolvable_code": null,
