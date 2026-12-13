@@ -61,6 +61,34 @@ export function errorText(e: unknown): string {
   return `${String(e)} ${json(e)} ${c ? `${String(c)} ${json(c)}` : ""}`;
 }
 
+/** Transient transport failures worth a short retry: public RPC rate limits (429) and connection resets. */
+export function isTransientRpcError(e: unknown): boolean {
+  return /429|Too Many Requests|rate limit|SERVICE_UNAVAILAB|temporarily unavailable|\b503\b|ECONNRESET|ETIMEDOUT|EAI_AGAIN|fetch failed|network error/i.test(errorText(e));
+}
+
+/**
+ * Retry a transient RPC call with backoff (500ms, 1s, 2s; 4 attempts total).
+ * Non-transient errors and an aborted signal fail immediately. Exported for tests.
+ */
+export async function withRpcRetry<T>(
+  fn: () => Promise<T>,
+  signal?: AbortSignal,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms)),
+): Promise<T> {
+  let last: unknown;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (signal?.aborted) throw new Error("aborted");
+    try {
+      return await fn();
+    } catch (e) {
+      if (signal?.aborted || !isTransientRpcError(e)) throw e;
+      last = e;
+      if (attempt < 3) await sleep(500 * 2 ** attempt);
+    }
+  }
+  throw last;
+}
+
 export class KitChain implements ChainPort {
   private readonly rpc: ReturnType<typeof createSolanaRpc>;
   constructor(url: string) {
@@ -68,34 +96,41 @@ export class KitChain implements ChainPort {
   }
 
   async genesisHash(signal?: AbortSignal): Promise<string> {
-    return this.rpc.getGenesisHash().send(signal ? { abortSignal: signal } : {});
+    const opt = signal ? { abortSignal: signal } : {};
+    return withRpcRetry(() => this.rpc.getGenesisHash().send(opt), signal);
   }
 
   async chainTime(signal?: AbortSignal): Promise<bigint> {
     const opt = signal ? { abortSignal: signal } : {};
-    const slot = await this.rpc.getSlot({ commitment: "confirmed" }).send(opt);
-    return BigInt(await this.rpc.getBlockTime(slot).send(opt));
+    return withRpcRetry(async () => {
+      const slot = await this.rpc.getSlot({ commitment: "confirmed" }).send(opt);
+      return BigInt(await this.rpc.getBlockTime(slot).send(opt));
+    }, signal);
   }
 
   async blockHeight(signal?: AbortSignal): Promise<bigint> {
-    return this.rpc.getBlockHeight({ commitment: "confirmed" }).send(signal ? { abortSignal: signal } : {});
+    const opt = signal ? { abortSignal: signal } : {};
+    return withRpcRetry(() => this.rpc.getBlockHeight({ commitment: "confirmed" }).send(opt), signal);
   }
 
   async account(a: Address, signal?: AbortSignal): Promise<Uint8Array | null> {
-    const { value } = await this.rpc.getAccountInfo(a, { encoding: "base64", commitment: "confirmed" }).send(signal ? { abortSignal: signal } : {});
+    const opt = signal ? { abortSignal: signal } : {};
+    const { value } = await withRpcRetry(() => this.rpc.getAccountInfo(a, { encoding: "base64", commitment: "confirmed" }).send(opt), signal);
     return value ? Uint8Array.from(Buffer.from(value.data[0], "base64")) : null;
   }
 
   async agentCallAccounts(agentPda: Address, signal?: AbortSignal): Promise<Uint8Array[]> {
     // The Call layout starts with the 8-byte discriminator, then `agent` (docs/HASHING.md section 10).
-    const r = await this.rpc
+    const opt = signal ? { abortSignal: signal } : {};
+    const r = await withRpcRetry(() => this.rpc
       .getProgramAccounts(PROGRAM_ID, { encoding: "base64", commitment: "confirmed", filters: [{ memcmp: { offset: 8n, bytes: agentPda as string as Base58EncodedBytes, encoding: "base58" } }] })
-      .send(signal ? { abortSignal: signal } : {});
+      .send(opt), signal);
     return r.map((a) => Uint8Array.from(Buffer.from(a.account.data[0], "base64")));
   }
 
   async sign(feePayer: TransactionSigner, ix: Instruction, signal?: AbortSignal): Promise<SignedTx> {
-    const { value: bh } = await this.rpc.getLatestBlockhash({ commitment: "confirmed" }).send(signal ? { abortSignal: signal } : {});
+    const optSign = signal ? { abortSignal: signal } : {};
+    const { value: bh } = await withRpcRetry(() => this.rpc.getLatestBlockhash({ commitment: "confirmed" }).send(optSign), signal);
     const msg = pipe(
       createTransactionMessage({ version: 0 }),
       (m) => setTransactionMessageFeePayerSigner(feePayer, m),
@@ -108,23 +143,32 @@ export class KitChain implements ChainPort {
   }
 
   async send(wire: string, signal?: AbortSignal): Promise<void> {
-    try {
-      await this.rpc
-        .sendTransaction(wire as Base64EncodedWireTransaction, { encoding: "base64", preflightCommitment: "confirmed", maxRetries: 0n })
-        .send(signal ? { abortSignal: signal } : {});
-    } catch (e) {
-      const text = errorText(e);
-      // A preflight refusal names the simulation failure; everything else is transport.
-      if (/simulation failed|SendTransactionPreflightFailure|custom program error|"Custom"|already in use|AlreadyProcessed|already been processed/i.test(text)) {
-        if (/AlreadyProcessed|already been processed/i.test(text)) return; // the same signature is already in: not a refusal
-        throw new SendRefusedError("preflight refused the transaction", programErrorOf(text), /already in use/.test(text));
+    const opt = signal ? { abortSignal: signal } : {};
+    let last: unknown;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      try {
+        await this.rpc
+          .sendTransaction(wire as Base64EncodedWireTransaction, { encoding: "base64", preflightCommitment: "confirmed", maxRetries: 0n })
+          .send(opt);
+        return;
+      } catch (e) {
+        const text = errorText(e);
+        // A preflight refusal names the simulation failure; everything else is transport.
+        if (/simulation failed|SendTransactionPreflightFailure|custom program error|"Custom"|already in use|AlreadyProcessed|already been processed/i.test(text)) {
+          if (/AlreadyProcessed|already been processed/i.test(text)) return; // the same signature is already in: not a refusal
+          throw new SendRefusedError("preflight refused the transaction", programErrorOf(text), /already in use/.test(text));
+        }
+        if (signal?.aborted || !isTransientRpcError(e)) throw e;
+        last = e;
+        if (attempt < 3) await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
       }
-      throw e;
     }
+    throw last;
   }
 
   async status(sig: string, signal?: AbortSignal): Promise<TxStatus> {
-    const { value } = await this.rpc.getSignatureStatuses([sig as Signature], { searchTransactionHistory: true }).send(signal ? { abortSignal: signal } : {});
+    const opt = signal ? { abortSignal: signal } : {};
+    const { value } = await withRpcRetry(() => this.rpc.getSignatureStatuses([sig as Signature], { searchTransactionHistory: true }).send(opt), signal);
     const s = value[0];
     if (!s) return { state: "none" };
     if (s.err) return { state: "failed", error: json(s.err) };
