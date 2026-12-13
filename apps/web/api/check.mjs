@@ -5566,6 +5566,254 @@ function claimIdsOf(features) {
 // packages/core/src/results.ts
 init_define_BASE_RATES();
 
+// apps/web/src/mcp.ts
+init_define_BASE_RATES();
+
+// scripts/verify-receipt.mjs
+init_define_BASE_RATES();
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+var PROGRAM_ID = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB";
+var P_BPS_MIN2 = 100;
+var P_BPS_MAX2 = 9900;
+function calibrate(rawBps, b1Bps2, kE4) {
+  if (kE4 === 1e4) return rawBps;
+  const num = kE4 * (rawBps - b1Bps2);
+  const q = Math.trunc(num / 1e4);
+  const r = num - q * 1e4;
+  const rounded = Math.abs(r) * 2 >= 1e4 ? q + Math.sign(num) : q;
+  return Math.min(P_BPS_MAX2, Math.max(P_BPS_MIN2, b1Bps2 + rounded));
+}
+function canonicalOf(r) {
+  return JSON.stringify({
+    v: 1,
+    pool: r.pool,
+    base_token: r.baseToken,
+    calibration_k: String(r.calibrationK),
+    generated_at: r.checkedAt,
+    model: r.model ?? null,
+    rules: r.rules.map((x) => [x.rule, x.p_bps, x.raw_p_bps, x.b1_bps, x.gates])
+  });
+}
+function verifyReceipt(r) {
+  const failures = [];
+  const warnings = [];
+  if (r === null || typeof r !== "object" || Array.isArray(r)) return { failures: ["receipt is not a JSON object"], warnings };
+  for (const k of ["pool", "policy", "decision", "rules", "calibrationK", "checkedAt", "programId", "baseToken", "model", "receiptSha256"]) {
+    if (!(k in r)) failures.push(`missing field: ${k}`);
+  }
+  if (failures.length) return { failures, warnings };
+  if (r.programId !== PROGRAM_ID) failures.push(`programId is ${r.programId}, not the Tailcall devnet program ${PROGRAM_ID}`);
+  if (!Array.isArray(r.rules) || r.rules.length === 0) failures.push("rules is not a non-empty array");
+  const K = r.calibrationK;
+  const kE4 = typeof K === "number" ? Math.round(K * 1e4) : NaN;
+  if (!(K >= 0 && K <= 1) || Math.abs(K * 1e4 - kE4) > 1e-9) failures.push(`calibrationK ${K} is not a decimal in [0, 1] with at most 4 decimals`);
+  const threshold = r.policy && typeof r.policy === "object" ? r.policy.threshold_pct : void 0;
+  if (typeof threshold !== "number") failures.push("policy.threshold_pct is not a number");
+  if (Array.isArray(r.rules)) {
+    for (const x of r.rules) {
+      const name = x.rule ?? "?";
+      if (x.threshold_pct !== threshold) failures.push(`${name}: threshold_pct ${x.threshold_pct} does not match policy threshold ${threshold}`);
+      if (x.p_bps !== null && x.raw_p_bps !== null && x.b1_bps !== null && Number.isFinite(kE4)) {
+        const expected = calibrate(x.raw_p_bps, x.b1_bps, kE4);
+        if (expected !== x.p_bps) failures.push(`${name}: p_bps ${x.p_bps} does not recompute from raw ${x.raw_p_bps}, B1 ${x.b1_bps}, K ${K} (expected ${expected})`);
+      }
+      const expectedPct = x.p_bps === null ? null : Number((x.p_bps / 100).toFixed(1));
+      if (x.p_pct !== expectedPct) failures.push(`${name}: p_pct ${x.p_pct} does not match p_bps ${x.p_bps} (expected ${expectedPct})`);
+      const expectedClears = x.p_bps !== null && typeof threshold === "number" && x.p_bps / 100 >= threshold;
+      if (x.clears_policy !== expectedClears) failures.push(`${name}: clears_policy ${x.clears_policy} does not match recomputation (expected ${expectedClears})`);
+    }
+    if (typeof threshold === "number" && r.rules.length > 0) {
+      const scored = r.rules.some((x) => x.p_bps !== null);
+      const pass = scored && r.rules.every((x) => x.p_bps !== null && x.p_bps / 100 >= threshold && x.gates === "call");
+      const expectedDecision = pass ? "PASS" : "BLOCK";
+      if (r.decision !== expectedDecision) failures.push(`decision is ${r.decision}, recomputation from rules and threshold gives ${expectedDecision}`);
+    }
+  }
+  if (typeof r.receiptSha256 !== "string" || !/^[0-9a-f]{64}$/.test(r.receiptSha256)) {
+    failures.push("receiptSha256 is not a lowercase SHA-256 hex string");
+  } else if (Array.isArray(r.rules)) {
+    const actual = createHash("sha256").update(canonicalOf(r), "utf8").digest("hex");
+    if (actual !== r.receiptSha256) failures.push(`receiptSha256 ${r.receiptSha256} does not match recomputed canonical hash ${actual} (the receipt was edited, or was not issued by this check page)`);
+  }
+  const t = Date.parse(r.checkedAt);
+  if (Number.isNaN(t)) {
+    failures.push(`checkedAt ${r.checkedAt} is not a date`);
+  } else {
+    const ageH = (Date.now() - t) / 36e5;
+    if (ageH > 2) warnings.push(`receipt checkedAt is ${ageH.toFixed(1)}h old; integrity still verifies, but the forecast window has passed`);
+    if (ageH < -1 / 12) warnings.push("receipt checkedAt is in the future");
+  }
+  return { failures, warnings };
+}
+async function main() {
+  const arg = process.argv[2];
+  let text2;
+  if (arg && arg !== "-") {
+    try {
+      text2 = readFileSync(arg, "utf8");
+    } catch (e) {
+      console.error(`cannot read ${arg}: ${e.message}`);
+      process.exit(2);
+    }
+  } else if (!process.stdin.isTTY) {
+    text2 = readFileSync(0, "utf8");
+  } else {
+    console.error("usage: node scripts/verify-receipt.mjs <receipt.json>   (or pipe JSON on stdin)");
+    process.exit(2);
+  }
+  let receipt;
+  try {
+    receipt = JSON.parse(text2);
+  } catch (e) {
+    console.error(`input is not JSON: ${e.message}`);
+    process.exit(2);
+  }
+  const { failures, warnings } = verifyReceipt(receipt);
+  for (const w of warnings) console.error(`warning: ${w}`);
+  if (failures.length) {
+    console.log("REFUSED");
+    for (const f of failures) console.log(`- ${f}`);
+    process.exit(1);
+  }
+  console.log("VERIFIES");
+  console.log(`pool     ${receipt.pool}`);
+  console.log(`decision ${receipt.decision} at ${receipt.policy.name} (${receipt.policy.threshold_pct}%)`);
+  console.log(`receipt  sha256:${receipt.receiptSha256}`);
+  process.exit(0);
+}
+if (import.meta.url === `file://${process.argv[1]}`) await main();
+
+// apps/web/src/mcp.ts
+var PROGRAM_ID2 = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB";
+var SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
+var POLICIES = {
+  conservative: { name: "Conservative", threshold_pct: 75 },
+  balanced: { name: "Balanced", threshold_pct: 60 },
+  speculative: { name: "Speculative", threshold_pct: 45 }
+};
+function guardrailReceipt(r, policy) {
+  const p = POLICIES[policy];
+  const clears = (x) => x.p_bps !== null && x.p_bps / 100 >= p.threshold_pct;
+  const scored = r.rules.some((x) => x.p_bps !== null);
+  const pass = scored && r.rules.every((x) => clears(x) && x.decision === "call");
+  return {
+    pool: r.pool,
+    policy: { name: p.name, threshold_pct: p.threshold_pct },
+    decision: pass ? "PASS" : "BLOCK",
+    rules: r.rules.map((x) => ({
+      rule: x.rule,
+      p_pct: x.p_bps === null ? null : Number((x.p_bps / 100).toFixed(1)),
+      threshold_pct: p.threshold_pct,
+      clears_policy: clears(x),
+      gates: x.decision,
+      failures: x.failures,
+      p_bps: x.p_bps,
+      raw_p_bps: x.raw_p_bps,
+      b1_bps: x.b1_bps
+    })),
+    calibrationK: Number(r.calibration_k),
+    checkedAt: r.generated_at,
+    programId: PROGRAM_ID2,
+    baseToken: r.base_token,
+    model: r.model,
+    receiptSha256: r.receipt_hash
+  };
+}
+var TOOLS = [
+  {
+    name: "check_pool",
+    description: "One-hour risk check for a Solana DEX pool, read through the CoinGecko on-chain API. Returns two calibrated probabilities (LP_HOLD_1H: LPs remove less than USD 5,000 in the next hour; NO_CRASH_1H: the lowest price stays at or above half of the last close) and a PASS or BLOCK under the chosen risk policy, as a guardrail receipt that verify_receipt can check. Takes up to about a minute. Forecasts only, not financial advice. Data provided by CoinGecko.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        pool: { type: "string", description: "Solana pool address (base58)." },
+        policy: { type: "string", enum: Object.keys(POLICIES), description: "Risk policy: conservative 75%, balanced 60% (default), speculative 45%. Both rules must clear it." }
+      },
+      required: ["pool"]
+    }
+  },
+  {
+    name: "verify_receipt",
+    description: "Verify a Tailcall guardrail receipt offline: recomputes each calibrated probability from raw p, B1 and K, the PASS or BLOCK decision, and the receipt SHA-256. Returns VERIFIES or REFUSED with every reason found. A receipt older than two hours still verifies but carries a staleness warning.",
+    inputSchema: {
+      type: "object",
+      properties: { receipt: { type: ["object", "string"], description: "The receipt object, or its JSON text." } },
+      required: ["receipt"]
+    }
+  }
+];
+var rpcError = (id, code, message) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+var rpcResult = (id, result) => ({ jsonrpc: "2.0", id, result });
+var text = (t, isError = false) => ({ content: [{ type: "text", text: t }], ...isError ? { isError: true } : {} });
+async function callTool(name, args, ip, deps) {
+  if (name === "check_pool") {
+    const pool = typeof args["pool"] === "string" ? args["pool"].trim() : "";
+    const policy = typeof args["policy"] === "string" ? args["policy"] : "balanced";
+    if (!(policy in POLICIES)) return text(`Unknown policy "${policy}". Use conservative, balanced or speculative.`, true);
+    const { status, body } = await deps.check(pool, ip);
+    const b = body;
+    if (b.ok !== true) return text(`${b.error ?? "The check failed."} (HTTP ${status})`, true);
+    const receipt = guardrailReceipt(b, policy);
+    return text(
+      JSON.stringify(
+        {
+          decision: receipt["decision"],
+          policy: receipt["policy"],
+          receipt,
+          note: "PASS or BLOCK is a policy result on two forecasts, not advice. Verify the receipt with verify_receipt. Data provided by CoinGecko; on-chain data by GeckoTerminal."
+        },
+        null,
+        2
+      )
+    );
+  }
+  if (name === "verify_receipt") {
+    let receipt = args["receipt"];
+    if (typeof receipt === "string") {
+      try {
+        receipt = JSON.parse(receipt);
+      } catch {
+        return text("The receipt is not valid JSON.", true);
+      }
+    }
+    const { failures, warnings } = verifyReceipt(receipt);
+    return text(JSON.stringify({ verdict: failures.length ? "REFUSED" : "VERIFIES", failures, warnings }, null, 2), failures.length > 0);
+  }
+  return text(`Unknown tool "${name}".`, true);
+}
+async function handleRpc(msg, ip, deps) {
+  if (msg === null || typeof msg !== "object" || Array.isArray(msg)) return rpcError(null, -32600, "Invalid request.");
+  const m = msg;
+  const id = m["id"];
+  const method = m["method"];
+  if (m["jsonrpc"] !== "2.0" || typeof method !== "string") return rpcError(id, -32600, "Invalid request.");
+  if (id === void 0) return null;
+  if (method === "initialize") {
+    const asked = m["params"]?.["protocolVersion"];
+    const version2 = typeof asked === "string" && SUPPORTED.includes(asked) ? asked : SUPPORTED[0];
+    return rpcResult(id, {
+      protocolVersion: version2,
+      capabilities: { tools: {} },
+      serverInfo: { name: "tailcall", version: "1.0.0" },
+      instructions: "Tailcall checks whether a Solana pool will hold for the next hour. Call check_pool, then verify_receipt on the receipt it returns. Forecasts only, not financial advice."
+    });
+  }
+  if (method === "ping") return rpcResult(id, {});
+  if (method === "tools/list") return rpcResult(id, { tools: TOOLS });
+  if (method === "tools/call") {
+    const p = m["params"] ?? {};
+    if (typeof p["name"] !== "string") return rpcError(id, -32602, "tools/call needs a tool name.");
+    try {
+      const args = p["arguments"] !== null && typeof p["arguments"] === "object" ? p["arguments"] : {};
+      return rpcResult(id, await callTool(p["name"], args, ip, deps));
+    } catch (e) {
+      return rpcResult(id, text(`Tool failed (${e instanceof Error ? e.name : "error"}).`, true));
+    }
+  }
+  return rpcError(id, -32601, `Method not found: ${method}`);
+}
+
 // packages/data/src/index.ts
 init_define_BASE_RATES();
 
@@ -5662,8 +5910,8 @@ var Database = class {
     this.db.exec(sql);
     return this;
   }
-  pragma(text, opts) {
-    const rows = this.db.prepare(`PRAGMA ${text}`).all();
+  pragma(text2, opts) {
+    const rows = this.db.prepare(`PRAGMA ${text2}`).all();
     if (opts && opts.simple) {
       const first = rows[0];
       return first === void 0 ? void 0 : Object.values(first)[0];
@@ -5896,7 +6144,7 @@ function writeFileAtomic(path, data) {
 // packages/data/src/evidenceStore.ts
 init_define_BASE_RATES();
 import { createCipheriv, createDecipheriv, randomBytes as randomBytes2 } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync as unlinkSync2 } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync as readFileSync2, unlinkSync as unlinkSync2 } from "node:fs";
 import { join as join2 } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 var PAYLOAD_MAX_AGE_MS = 24 * 60 * 60 * 1e3;
@@ -5972,7 +6220,7 @@ var EvidenceStore = class _EvidenceStore {
   }
   readBody(row) {
     if (row.purged_at_ms !== null) throw new EvidenceIntegrityError(`evidence ${row.evidence_id} was purged`);
-    return this.open(row.body_mac, readFileSync(this.path(row.body_mac)));
+    return this.open(row.body_mac, readFileSync2(this.path(row.body_mac)));
   }
   markValidity(fetchId, valid) {
     this.db.prepare(`UPDATE evidence SET valid = ? WHERE fetch_id = ?`).run(valid ? 1 : 0, fetchId);
@@ -15800,8 +16048,8 @@ function ko_default() {
 
 // node_modules/.pnpm/zod@4.6.7/node_modules/zod/v4/locales/lt.js
 init_define_BASE_RATES();
-var capitalizeFirstCharacter = (text) => {
-  return text.charAt(0).toUpperCase() + text.slice(1);
+var capitalizeFirstCharacter = (text2) => {
+  return text2.charAt(0).toUpperCase() + text2.slice(1);
 };
 function getUnitTypeFromNumber(number4) {
   const abs = Math.abs(number4);
@@ -26532,15 +26780,15 @@ function parseLlmConfig(env) {
 function extractJson(content) {
   const noThink = content.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/^[\s\S]*?<\/think>/, "");
   const fenced = /```(?:json)?\s*([\s\S]*?)```/.exec(noThink);
-  const text = (fenced?.[1] ?? noThink).trim();
+  const text2 = (fenced?.[1] ?? noThink).trim();
   try {
-    return JSON.parse(text);
+    return JSON.parse(text2);
   } catch {
-    const start = text.indexOf("{");
-    const end = text.lastIndexOf("}");
+    const start = text2.indexOf("{");
+    const end = text2.lastIndexOf("}");
     if (start >= 0 && end > start) {
       try {
-        return JSON.parse(text.slice(start, end + 1));
+        return JSON.parse(text2.slice(start, end + 1));
       } catch {
         return void 0;
       }
@@ -26687,11 +26935,11 @@ var LlmClient = class {
         signal
       });
       httpStatus = res.status;
-      const text = await res.text();
+      const text2 = await res.text();
       if (res.status !== 200) {
-        error62 = `HTTP ${res.status}: ${text.slice(0, 300).replaceAll(this.#apiKey, "***")}`;
+        error62 = `HTTP ${res.status}: ${text2.slice(0, 300).replaceAll(this.#apiKey, "***")}`;
       } else {
-        const j = JSON.parse(text);
+        const j = JSON.parse(text2);
         const choice = j.choices?.[0];
         content = choice?.message?.content ?? null;
         finishReason = choice?.finish_reason ?? null;
@@ -26747,7 +26995,7 @@ function calibrationKFrom(env) {
   if (e4 > CALIBRATION_K_OFF_E4) throw new ConfigError("CALIBRATION_K must be at most 1");
   return e4;
 }
-function calibrate(rawBps, b1Bps2, kE4) {
+function calibrate2(rawBps, b1Bps2, kE4) {
   if (kE4 === CALIBRATION_K_OFF_E4) return rawBps;
   const num = kE4 * (rawBps - b1Bps2);
   const q = Math.trunc(num / 1e4);
@@ -27146,9 +27394,9 @@ var STRUCTURAL = /\b(?:LP_HOLD_1H|NO_CRASH_1H|m5|h1|h6|h24|1h|5m|6h|24h|1-hour|o
 var NUMERAL = /(-?)\$?(\d[\d,]*(?:\.\d+)?)\s?([kKmMbB](?![a-zA-Z]))?/g;
 var SUFFIX2 = { k: 3, m: 6, b: 9 };
 var IDENTIFIER = /\b[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+\b/g;
-function findNumerals(text) {
+function findNumerals(text2) {
   const out = [];
-  for (const m of text.replace(IDENTIFIER, " ").replace(STRUCTURAL, " ").matchAll(NUMERAL)) {
+  for (const m of text2.replace(IDENTIFIER, " ").replace(STRUCTURAL, " ").matchAll(NUMERAL)) {
     const digits = (m[2] ?? "").replace(/,/g, "");
     const decimals = digits.includes(".") ? (digits.split(".")[1] ?? "").length : 0;
     const shift = SUFFIX2[(m[3] ?? "").toLowerCase()] ?? 0;
@@ -27608,7 +27856,7 @@ async function runPipeline(c, deps) {
       const ruleId = RULES[rule];
       const kE4 = constant ? CALIBRATION_K_OFF_E4 : deps.calibrationKE4 ?? CALIBRATION_K_OFF_E4;
       const b1 = deps.b1Bps?.(rule) ?? 5e3;
-      const sealedP = calibrate(call.p_bps, b1, kE4);
+      const sealedP = calibrate2(call.p_bps, b1, kE4);
       calls.push({ rule, ruleId, pBps: sealedP, decidedAtMs, t0, horizonTs: t0 + RULE_SPECS[ruleId].horizonSecs, gates, pRuns, spreadBps, model, modelIdHash, rawPBps: call.p_bps, b1Bps: b1, calibrationKE4: kE4, claimIds });
     } else {
       for (const f of failures) abstentions.push({ stage: `gate:${rule}`, reason: f });
@@ -27687,7 +27935,7 @@ function toResult(card, kE4, b1, baseToken) {
     const d = card.rules.find((r) => r.rule === rule);
     const call = card.calls.find((c) => c.rule === rule);
     const raw = call ? call.raw_p_bps : d?.p_bps ?? null;
-    const p = call ? call.p_bps : raw === null ? null : calibrate(raw, b1(rule), kE4);
+    const p = call ? call.p_bps : raw === null ? null : calibrate2(raw, b1(rule), kE4);
     return {
       rule,
       decision: d ? d.decision : "not_reached",
@@ -27849,10 +28097,62 @@ function send(res, status, body) {
   res.setHeader("x-data-attribution", "Powered by CoinGecko");
   res.end(JSON.stringify(body));
 }
+function clientIp(req) {
+  const fwd = req.headers["x-forwarded-for"];
+  return (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
+}
+async function guardedCheck(pool, ip, baseRates) {
+  if (!POOL_RE.test(pool)) return { status: 400, body: { ok: false, error: "That is not a Solana pool address." } };
+  if (running >= MAX_CONCURRENT || !allow(ip, Date.now())) return { status: 429, body: { ok: false, error: "Too many checks right now. Try again in a few minutes." } };
+  running++;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(new Error("timeout")), 17e4);
+  try {
+    const r = await checkPool(pool, { env: process.env, baseRates, signal: ctl.signal });
+    return { status: r.ok ? 200 : r.status, body: r };
+  } catch (e) {
+    const name = e instanceof Error ? e.name : "error";
+    return { status: name === "AbortError" || ctl.signal.aborted ? 504 : 502, body: { ok: false, error: ctl.signal.aborted ? "The check took too long." : `The check failed (${name}).` } };
+  } finally {
+    clearTimeout(timer);
+    running--;
+  }
+}
+async function mcpRoute(req, res, baseRates) {
+  if (req.method !== "POST") {
+    res.statusCode = 405;
+    res.setHeader("allow", "POST");
+    res.end();
+    return;
+  }
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > 65536) return send(res, 413, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large." } });
+    chunks.push(c);
+  }
+  let msg;
+  try {
+    msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error." } });
+  }
+  const deps = { check: (pool, ip2) => guardedCheck(pool, ip2, baseRates) };
+  const ip = clientIp(req);
+  const out = Array.isArray(msg) ? (await Promise.all(msg.map((m) => handleRpc(m, ip, deps)))).filter((x) => x !== null) : await handleRpc(msg, ip, deps);
+  if (out === null || Array.isArray(out) && out.length === 0) {
+    res.statusCode = 202;
+    res.end();
+    return;
+  }
+  send(res, 200, out);
+}
 function makeHandler(baseRates) {
   return async function handler(req, res) {
-    if (req.method !== "GET") return send(res, 405, { ok: false, error: "GET only." });
     const url2 = new URL(req.url ?? "/", "http://localhost");
+    if (url2.searchParams.has("mcp")) return mcpRoute(req, res, baseRates);
+    if (req.method !== "GET") return send(res, 405, { ok: false, error: "GET only." });
     if (url2.searchParams.has("samples")) {
       if (samplesCache && Date.now() - samplesCache.at < SAMPLES_TTL_MS) return send(res, 200, { ok: true, pools: samplesCache.pools });
       try {
@@ -27865,23 +28165,8 @@ function makeHandler(baseRates) {
       }
     }
     const pool = (url2.searchParams.get("pool") ?? "").trim();
-    const fwd = req.headers["x-forwarded-for"];
-    const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
-    if (!POOL_RE.test(pool)) return send(res, 400, { ok: false, error: "That is not a Solana pool address." });
-    if (running >= MAX_CONCURRENT || !allow(ip, Date.now())) return send(res, 429, { ok: false, error: "Too many checks right now. Try again in a few minutes." });
-    running++;
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(new Error("timeout")), 17e4);
-    try {
-      const r = await checkPool(pool, { env: process.env, baseRates, signal: ctl.signal });
-      send(res, r.ok ? 200 : r.status, r);
-    } catch (e) {
-      const name = e instanceof Error ? e.name : "error";
-      send(res, name === "AbortError" || ctl.signal.aborted ? 504 : 502, { ok: false, error: ctl.signal.aborted ? "The check took too long." : `The check failed (${name}).` });
-    } finally {
-      clearTimeout(timer);
-      running--;
-    }
+    const r = await guardedCheck(pool, clientIp(req), baseRates);
+    send(res, r.status, r.body);
   };
 }
 

@@ -1,0 +1,120 @@
+// The MCP surface: protocol handshake, tool list, check_pool and verify_receipt. check_pool runs
+// against a fake check; the receipt it returns must pass the same offline verifier a third party uses.
+import { describe, expect, it } from "vitest";
+import { receiptHash, type ReceiptCore } from "../src/check.js";
+import { guardrailReceipt, handleRpc, type McpDeps } from "../src/mcp.js";
+
+
+interface Rpc {
+  result: {
+    protocolVersion?: string;
+    capabilities?: { tools: unknown };
+    serverInfo?: { name: string };
+    tools?: { name: string; inputSchema: unknown }[];
+    content: { text: string }[];
+    isError?: boolean;
+  };
+  error?: { code: number };
+}
+interface Payload {
+  decision: string;
+  receipt: { rules: { p_bps: number | null }[]; receiptSha256: string; programId: string };
+  verdict: string;
+  failures: string[];
+}
+
+const POOL = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+const MINT = "9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E";
+const core: ReceiptCore = {
+  pool: POOL,
+  base_token: MINT,
+  calibration_k: "0.1",
+  generated_at: new Date().toISOString(),
+  model: "test-model",
+  rules: [
+    { rule: "LP_HOLD_1H", p_bps: 5490, raw_p_bps: 9900, b1_bps: 5000, decision: "call" },
+    { rule: "NO_CRASH_1H", p_bps: 6240, raw_p_bps: 9900, b1_bps: 5833, decision: "call" },
+  ],
+};
+const result = {
+  ok: true as const,
+  pool: POOL,
+  base_token: MINT,
+  model: "test-model",
+  generated_at: core.generated_at,
+  calibration_k: "0.1",
+  receipt_hash: receiptHash(core),
+  rules: core.rules.map((r) => ({ ...r, failures: [] as string[] })),
+};
+const deps: McpDeps = { check: async (pool) => (pool === POOL ? { status: 200, body: result } : { status: 400, body: { ok: false, error: "That is not a Solana pool address." } }) };
+const call = (method: string, params?: unknown, notification = false) => handleRpc({ jsonrpc: "2.0", ...(notification ? {} : { id: 1 }), method, ...(params === undefined ? {} : { params }) }, "1.2.3.4", deps);
+const payload = (r: unknown): Payload => JSON.parse((r as unknown as Rpc).result.content[0]!.text) as Payload;
+
+describe("MCP protocol", () => {
+  it("initializes, echoing a supported protocol version and advertising tools", async () => {
+    const r = (await call("initialize", { protocolVersion: "2025-03-26" })) as unknown as Rpc;
+    expect(r.result.protocolVersion).toBe("2025-03-26");
+    expect(r.result.capabilities!.tools).toEqual({});
+    expect(r.result.serverInfo!.name).toBe("tailcall");
+    const other = (await call("initialize", { protocolVersion: "1999-01-01" })) as unknown as Rpc;
+    expect(other.result.protocolVersion).toBe("2025-06-18");
+  });
+
+  it("lists both tools with input schemas, answers ping, ignores notifications", async () => {
+    const r = (await call("tools/list")) as unknown as Rpc;
+    expect(r.result.tools!.map((t) => t.name)).toEqual(["check_pool", "verify_receipt"]);
+    expect(r.result.tools!.every((t) => t.inputSchema)).toBe(true);
+    expect(((await call("ping")) as unknown as Rpc).result).toEqual({});
+    expect(await call("notifications/initialized", undefined, true)).toBeNull();
+  });
+
+  it("rejects unknown methods and malformed messages with JSON-RPC errors", async () => {
+    expect(((await call("nope")) as unknown as Rpc).error!.code).toBe(-32601);
+    expect(((await handleRpc("x", "ip", deps)) as unknown as Rpc).error!.code).toBe(-32600);
+    expect(((await call("tools/call", {})) as unknown as Rpc).error!.code).toBe(-32602);
+  });
+});
+
+describe("check_pool", () => {
+  it("returns a Balanced BLOCK receipt that the offline verifier accepts", async () => {
+    const r = await call("tools/call", { name: "check_pool", arguments: { pool: POOL } });
+    const out = payload(r);
+    expect(out.decision).toBe("BLOCK"); // 54.9% is under 60%
+    expect(out.receipt.programId).toBeDefined();
+    const v = payload(await call("tools/call", { name: "verify_receipt", arguments: { receipt: out.receipt } }));
+    expect(v.verdict).toBe("VERIFIES");
+  });
+
+  it("policy changes the decision but never the numbers or the hash", async () => {
+    const spec = payload(await call("tools/call", { name: "check_pool", arguments: { pool: POOL, policy: "speculative" } }));
+    expect(spec.decision).toBe("PASS");
+    expect(spec.receipt.receiptSha256).toBe(result.receipt_hash);
+    expect(payload(await call("tools/call", { name: "verify_receipt", arguments: { receipt: JSON.stringify(spec.receipt) } })).verdict).toBe("VERIFIES");
+  });
+
+  it("a rule without a probability is a BLOCK, and bad input is a tool error", async () => {
+    const r = guardrailReceipt({ ...result, rules: [{ ...result.rules[0]!, p_bps: null }, result.rules[1]!] }, "speculative");
+    expect(r["decision"]).toBe("BLOCK");
+    const bad = (await call("tools/call", { name: "check_pool", arguments: { pool: "nope" } })) as unknown as Rpc;
+    expect(bad.result.isError).toBe(true);
+    const policy = (await call("tools/call", { name: "check_pool", arguments: { pool: POOL, policy: "yolo" } })) as unknown as Rpc;
+    expect(policy.result.isError).toBe(true);
+  });
+});
+
+describe("verify_receipt", () => {
+  it("refuses an edited receipt with the reasons", async () => {
+    const out = payload(await call("tools/call", { name: "check_pool", arguments: { pool: POOL } }));
+    out.receipt.rules[0]!.p_bps = 7000;
+    const r = (await call("tools/call", { name: "verify_receipt", arguments: { receipt: out.receipt } })) as unknown as Rpc;
+    expect(r.result.isError).toBe(true);
+    const v = JSON.parse(r.result.content[0]!.text) as Payload;
+    expect(v.verdict).toBe("REFUSED");
+    expect(v.failures.join(" ")).toContain("does not recompute");
+  });
+
+  it("reports non-JSON text as a tool error", async () => {
+    const r = (await call("tools/call", { name: "verify_receipt", arguments: { receipt: "{not json" } })) as unknown as Rpc;
+    expect(r.result.isError).toBe(true);
+  });
+});
