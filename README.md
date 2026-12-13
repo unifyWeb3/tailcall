@@ -113,7 +113,7 @@ What you can do with it:
 
 ## Demo video
 
-**Length 2:48.** Watch it on [YouTube](https://www.youtube.com/watch?v=yr5NvBy7k6I), or as the
+**Length 2:48.** Watch it on [YouTube](https://www.youtube.com/watch?v=VX0W-hwmsb8), or as the
 [served MP4](https://tailcall.vercel.app/tailcall-demo.mp4) (same file as
 `apps/web/public/tailcall-demo.mp4` in this repo, SHA-256
 `7a6232f68a9f007e9b84f0d2b97e8bb07adbffa9612d4b44942014fa62d274d8`; captions:
