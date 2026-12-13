@@ -273,8 +273,18 @@ export class LiveEngine {
     for (const r of this.open()) {
       if (signal?.aborted) return;
       // Chain time first, then the account: an absent account after t0 can no longer appear.
-      const chainNow = await this.d.chain.chainTime(signal);
-      const c = await this.readCall(r, signal);
+      // A transient RPC failure (a public endpoint answering 429) skips this record for this
+      // pass instead of aborting the tick; an invariant breach still stops everything.
+      let chainNow: bigint;
+      let c: CallAccount | null;
+      try {
+        chainNow = await this.d.chain.chainTime(signal);
+        c = await this.readCall(r, signal);
+      } catch (e) {
+        if (e instanceof InvariantError) throw e;
+        this.d.log.warn({ callId: r.callId, err: e instanceof Error ? e.name : "error" }, "reconcile read failed; retry next pass");
+        continue;
+      }
       const status: ChainCallStatus = c ? c.status : "absent";
       let path: CallEvent[];
       try {
@@ -299,19 +309,27 @@ export class LiveEngine {
       if (changed) {
         this.stats.reconciled++;
         this.d.store.put(r);
-        if (CHAIN_RANK[status] >= CHAIN_RANK.Revealed) this.writeLedger(r, c);
         this.d.log.info({ callId: r.callId, chain: status, local: r.state, events: path }, "reconciled to chain");
       }
+      // Idempotent: also covers a confirm whose ledger read failed transiently.
+      if (CHAIN_RANK[status] >= CHAIN_RANK.Revealed) this.writeLedger(r, c);
     }
   }
 
   /** Time-driven moves (reveal at horizon, resolution after the delay) and the outbox drain. */
   async advance(signal?: AbortSignal): Promise<void> {
-    const chainNow = await this.d.chain.chainTime(signal);
+    // Without chain time no time-driven move is safe, but the outbox drain still is.
+    let chainNow: bigint | null;
+    try {
+      chainNow = await this.d.chain.chainTime(signal);
+    } catch (e) {
+      this.d.log.warn({ err: e instanceof Error ? e.name : "error" }, "chain time read failed; drain only this pass");
+      chainNow = null;
+    }
     const nowMs = this.now();
     for (const r of this.open()) {
       if (signal?.aborted) return;
-      if (r.state === "COMMITTED" && chainNow >= BigInt(r.horizonTs)) {
+      if (chainNow !== null && r.state === "COMMITTED" && chainNow >= BigInt(r.horizonTs)) {
         // Reveal when the window closes: p stays secret while the outcome is still forming.
         this.move(r, "reveal_due");
         r.outbox.push(this.row("reveal", r, {}));
@@ -392,18 +410,44 @@ export class LiveEngine {
     }
   }
 
+  /** Chain read before a send. Transient RPC failure (429, timeout) backs the row off;
+   * an invariant breach (the chain holds another commitment) still stops the tick. */
+  private async satisfiedOrBackoff(r: LiveRecord, row: OutboxRow, signal?: AbortSignal): Promise<boolean | null> {
+    try {
+      return await this.satisfied(r, row, signal);
+    } catch (e) {
+      if (e instanceof InvariantError) throw e;
+      this.backoff(r, row, e);
+      return null;
+    }
+  }
+
   private async drainRow(r: LiveRecord, row: OutboxRow, signal?: AbortSignal): Promise<void> {
     // Before any send or retry, read the chain: if the action already took effect, confirm the row.
-    if (await this.satisfied(r, row, signal)) return this.confirmed(r, row, signal);
+    const already = await this.satisfiedOrBackoff(r, row, signal);
+    if (already === null) return;
+    if (already) return this.confirmed(r, row, signal);
 
     if (row.state === "signed" || row.state === "sent") {
-      const st = await this.d.chain.status(row.sig ?? "", signal);
+      let st: Awaited<ReturnType<ChainPort["status"]>>;
+      try {
+        st = await this.d.chain.status(row.sig ?? "", signal);
+      } catch (e) {
+        return this.backoff(r, row, e);
+      }
       if (st.state === "confirmed") return this.confirmed(r, row, signal);
       if (st.state === "failed") return this.refused(r, row, programErrorOf(st.error), false, signal);
-      const expired = (await this.d.chain.blockHeight(signal)) > BigInt(row.lastValidBlockHeight ?? "0");
+      let expired: boolean;
+      try {
+        expired = (await this.d.chain.blockHeight(signal)) > BigInt(row.lastValidBlockHeight ?? "0");
+      } catch (e) {
+        return this.backoff(r, row, e);
+      }
       if (expired) {
         // It can never land; one more chain read decides between confirmed and a fresh signature.
-        if (await this.satisfied(r, row, signal)) return this.confirmed(r, row, signal);
+        const again = await this.satisfiedOrBackoff(r, row, signal);
+        if (again === null) return;
+        if (again) return this.confirmed(r, row, signal);
         row.state = "pending";
         delete row.sig;
         delete row.wire;
@@ -418,7 +462,12 @@ export class LiveEngine {
 
     // pending: a fresh signature.
     if (row.action === "commit") {
-      const chainNow = await this.d.chain.chainTime(signal);
+      let chainNow: bigint;
+      try {
+        chainNow = await this.d.chain.chainTime(signal);
+      } catch (e) {
+        return this.backoff(r, row, e);
+      }
       if (chainNow > BigInt(r.t0)) return this.reject(r, "commit missed t0");
     }
     const { payer, ix } = this.ixFor(r, row);
@@ -468,13 +517,19 @@ export class LiveEngine {
   private async waitFor(sig: string, lastValid: bigint, signal?: AbortSignal): Promise<string> {
     const deadline = this.now() + 150_000;
     while (!signal?.aborted && this.now() < deadline) {
-      const st = await this.d.chain.status(sig, signal);
-      if (st.state === "confirmed") return "confirmed";
-      if (st.state === "failed") return `failed: ${st.error}`;
-      if ((await this.d.chain.blockHeight(signal)) > lastValid) {
-        // One last look: it may have confirmed in the final valid block.
-        const last = await this.d.chain.status(sig, signal);
-        return last.state === "confirmed" ? "confirmed" : last.state === "failed" ? `failed: ${last.error}` : "expired";
+      try {
+        const st = await this.d.chain.status(sig, signal);
+        if (st.state === "confirmed") return "confirmed";
+        if (st.state === "failed") return `failed: ${st.error}`;
+        if ((await this.d.chain.blockHeight(signal)) > lastValid) {
+          // One last look: it may have confirmed in the final valid block.
+          const last = await this.d.chain.status(sig, signal);
+          return last.state === "confirmed" ? "confirmed" : last.state === "failed" ? `failed: ${last.error}` : "expired";
+        }
+      } catch (e) {
+        if (e instanceof InvariantError) throw e;
+        // Transient RPC failure (429, timeout): keep polling until the deadline,
+        // then the caller retries from the chain on the next drain.
       }
       await this.d.clock.sleep(this.d.pollMs ?? 1000, signal).catch(() => undefined);
     }
@@ -502,12 +557,23 @@ export class LiveEngine {
     this.d.log.info({ callId: r.callId, action: row.action, sig: row.sig }, "confirmed on chain");
     // p is public from the reveal on: only then are raw p, B1 and K logged (D81).
     if (row.action === "reveal") this.d.log.info({ callId: r.callId, rule: r.ruleId, model: r.model ?? null, pBps: r.pBps, rawPBps: r.rawPBps ?? null, b1Bps: r.b1Bps ?? null, calibrationKE4: r.calibrationKE4 ?? null }, "revealed call");
-    if (row.action !== "commit") this.writeLedger(r, await this.readCall(r, signal));
+    if (row.action !== "commit") {
+      // The row is confirmed and persisted; a transient read failure here only delays
+      // the ledger record, which the reconciler rewrites from chain truth.
+      try {
+        this.writeLedger(r, await this.readCall(r, signal));
+      } catch (e) {
+        if (e instanceof InvariantError) throw e;
+        this.d.log.warn({ callId: r.callId, err: e instanceof Error ? e.name : "error" }, "ledger read failed after confirm; reconcile rewrites it");
+      }
+    }
   }
 
   /** The cluster refused or failed the transaction: classify by the program error. */
   private async refused(r: LiveRecord, row: OutboxRow, err: ProgramErrorName | undefined, accountInUse: boolean, signal?: AbortSignal): Promise<void> {
-    if (await this.satisfied(r, row, signal)) return this.confirmed(r, row, signal);
+    const already = await this.satisfiedOrBackoff(r, row, signal);
+    if (already === null) return;
+    if (already) return this.confirmed(r, row, signal);
     if (row.action === "commit") {
       if (accountInUse) throw new InvariantError(`call ${r.callId}: account in use but not with our commitment`);
       if (err === "CommitAfterT0") return this.reject(r, "commit missed t0 (program refused)");
