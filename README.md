@@ -83,7 +83,11 @@ What you can do with it:
 
 ## Demo video
 
-`<add the link: YouTube, and the same file served at https://tailcall.vercel.app/tailcall-demo.mp4>`
+**Length 2:46.** Watch it as the [served MP4](https://tailcall.vercel.app/tailcall-demo.mp4)
+(same file as `apps/web/public/tailcall-demo.mp4` in this repo, SHA-256
+`7f8f0ce04799a50a97dea656a900034d64a1fc5423d039f58737cacd1698586b`), or on YouTube:
+`<add the YouTube link after upload>` (captions: `tailcall-demo.srt` beside the master in the
+film project). 1920×1080, 30 fps, H.264 and AAC; voice at −16 LUFS integrated.
 
 A narrated film of three minutes or less: the problem, a live pool check with the policy bar and
 evidence cards, the sealed record and its account inspector, the shadow record and calibration,
