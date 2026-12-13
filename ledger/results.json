@@ -3,8 +3,8 @@
   "generated_by": "pnpm results (packages/core/src/results.ts)",
   "program": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
   "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
-  "as_of": 1797146640,
-  "as_of_utc": "2026-12-13T07:24:00.000Z",
+  "as_of": 1797182446,
+  "as_of_utc": "2026-12-13T17:20:46.000Z",
   "cutoff": 1797249600,
   "final": false,
   "definitions": {
@@ -24,7 +24,7 @@
   "counts": {
     "calls_committed": 18,
     "call_accounts": 18,
-    "ledger_records": 8,
+    "ledger_records": 18,
     "sealed_as_of": 18
   },
   "rules": {
@@ -100,7 +100,7 @@
       "status": "not evaluable",
       "provisional": true,
       "sealed": 18,
-      "with_grounding_record": 8
+      "with_grounding_record": 18
     },
     "C3": {
       "status": "not evaluable"
@@ -109,7 +109,7 @@
       "status": "not evaluable",
       "provisional": true,
       "sealed": 18,
-      "counts_match": false
+      "counts_match": true
     },
     "C5": {
       "status": "not evaluable",
@@ -227,7 +227,7 @@
       "category": "pending",
       "t0": 1797142140,
       "horizon_ts": 1797145740,
-      "p_bps": null,
+      "p_bps": 9900,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 9900,
@@ -240,7 +240,7 @@
       "category": "pending",
       "t0": 1797142140,
       "horizon_ts": 1797145740,
-      "p_bps": null,
+      "p_bps": 5490,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 5000,
@@ -253,7 +253,7 @@
       "category": "pending",
       "t0": 1797144600,
       "horizon_ts": 1797148200,
-      "p_bps": null,
+      "p_bps": 5220,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 5000,
@@ -266,7 +266,7 @@
       "category": "pending",
       "t0": 1797144600,
       "horizon_ts": 1797148200,
-      "p_bps": null,
+      "p_bps": 9830,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 9900,
@@ -279,7 +279,7 @@
       "category": "pending",
       "t0": 1797144660,
       "horizon_ts": 1797148260,
-      "p_bps": null,
+      "p_bps": 9880,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 9900,
@@ -292,7 +292,7 @@
       "category": "pending",
       "t0": 1797144660,
       "horizon_ts": 1797148260,
-      "p_bps": null,
+      "p_bps": 9830,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 9900,
@@ -305,7 +305,7 @@
       "category": "pending",
       "t0": 1797144660,
       "horizon_ts": 1797148260,
-      "p_bps": null,
+      "p_bps": 5350,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 5000,
@@ -318,7 +318,7 @@
       "category": "pending",
       "t0": 1797144720,
       "horizon_ts": 1797148320,
-      "p_bps": null,
+      "p_bps": 5370,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 5000,
@@ -331,7 +331,7 @@
       "category": "pending",
       "t0": 1797144720,
       "horizon_ts": 1797148320,
-      "p_bps": null,
+      "p_bps": 9830,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 9900,
@@ -344,7 +344,7 @@
       "category": "pending",
       "t0": 1797144720,
       "horizon_ts": 1797148320,
-      "p_bps": null,
+      "p_bps": 9830,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 9900,
