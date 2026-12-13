@@ -6,6 +6,9 @@
   "functions": {
     "api/check.mjs": { "maxDuration": 180 }
   },
+  "rewrites": [
+    { "source": "/mcp", "destination": "/api/check?mcp=1" }
+  ],
   "headers": [
     { "source": "/(.*)", "headers": [
       { "key": "x-content-type-options", "value": "nosniff" },

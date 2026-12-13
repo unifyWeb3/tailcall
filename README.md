@@ -5,7 +5,7 @@
 # Tailcall
 
 [![MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
-![tests](https://img.shields.io/badge/tests-244%20passing-2FA46A)
+![tests](https://img.shields.io/badge/tests-252%20passing-2FA46A)
 ![network](https://img.shields.io/badge/network-Solana%20devnet-9945FF)
 ![data](https://img.shields.io/badge/data-CoinGecko%20on--chain%20API-8DC63F)
 [![live](https://img.shields.io/badge/live-tailcall.vercel.app-111111)](https://tailcall.vercel.app)
@@ -32,6 +32,7 @@ independent project, not affiliated with or endorsed by CoinGecko.
 - [Demo video](#demo-video)
 - [Screenshots](#screenshots)
 - [How it works](#how-it-works)
+- [Use it from an agent](#use-it-from-an-agent)
 - [Verify it yourself in 30 seconds](#verify-it-yourself-in-30-seconds)
 - [Results](#results)
 - [What's real vs simplified](#whats-real-vs-simplified)
@@ -51,7 +52,7 @@ independent project, not affiliated with or endorsed by CoinGecko.
 | Verify a result without trusting us | Press `Copy guardrail JSON`, save it, run `node scripts/verify-receipt.mjs receipt.json` |
 | Re-derive the record from the chain | `pnpm verify --strict` (no key, no funds) |
 | Run the tests | `SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci` |
-| Call it from an agent | [`apps/web/public/llms.txt`](apps/web/public/llms.txt), served at <https://tailcall.vercel.app/llms.txt> |
+| Call it from an agent | MCP at `https://tailcall.vercel.app/mcp` ([how](#use-it-from-an-agent)), or [`llms.txt`](apps/web/public/llms.txt) |
 | Watch the 3-minute story | [Demo video](#demo-video) |
 
 A three-minute path: check a pool and flip the risk policy; copy the receipt and verify it; open
@@ -151,6 +152,32 @@ and what the agent does not claim.
 
 The program has no instruction that closes or edits a call, and its upgrade authority is revoked,
 so a miss stays listed.
+
+## Use it from an agent
+
+Tailcall is also an MCP server (Streamable HTTP, no sessions, no key). It wraps our own API; it is
+not the CoinGecko MCP server. Two tools:
+
+- `check_pool`: the same check as the page, under a risk policy (`conservative`, `balanced` or
+  `speculative`), returning the guardrail receipt with `PASS` or `BLOCK`. It shares the page's rate
+  limits (6 checks per IP per 10 minutes).
+- `verify_receipt`: the offline verifier as a tool. It recomputes each calibrated probability,
+  the decision and the receipt hash, and refuses with every reason found.
+
+```sh
+claude mcp add --transport http tailcall https://tailcall.vercel.app/mcp
+```
+
+Any MCP client that supports HTTP servers takes the same URL. Without a client:
+
+```sh
+curl -s https://tailcall.vercel.app/mcp -H 'content-type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+```
+
+An agent that does not speak MCP can read [`llms.txt`](apps/web/public/llms.txt) and call
+`GET /api/check?pool=` directly. The code is `apps/web/src/mcp.ts`, tested in
+`apps/web/test/mcp.test.ts` (a receipt from `check_pool` passes `verify_receipt`).
 
 ## Verify it yourself in 30 seconds
 
@@ -321,7 +348,7 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
 git clone https://github.com/unifyWeb3/tailcall && cd tailcall
 pnpm install
 cp .env.example .env          # placeholders only; .env is git-ignored
-SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 244 tests; no network
+SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 252 tests; no network
 pnpm verify --strict          # checks every sealed call against devnet; no key, no funds
 ```
 

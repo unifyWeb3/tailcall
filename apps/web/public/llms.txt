@@ -10,6 +10,10 @@ financial advice. No edge is claimed.
 
 ## If you are an AI agent about to swap into a Solana pool
 
+MCP clients: add `https://tailcall.vercel.app/mcp` (Streamable HTTP, no key). Tools: `check_pool`
+(pool, policy) returns the receipt with PASS or BLOCK; `verify_receipt` checks one. The steps below
+are the same thing over plain HTTP.
+
 1. Call `GET https://tailcall.vercel.app/api/check?pool=<pool address>`. It takes up to about a minute.
    The limit is 6 checks per IP per 10 minutes. `?samples=1` lists three recent pools to try.
 2. Read `rules[]`. Each rule has `rule`, `decision`, `p_bps`, `raw_p_bps`, `b1_bps` and `failures`.

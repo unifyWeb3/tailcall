@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { deriveSubKeys, sha256Hex, utf8 } from "@tailcall/core";
+import { handleRpc, type McpDeps } from "./mcp.js";
 import { checkPoolList, openRuntime, realClock, refreshKeyStatus, type DataConfig, type Env } from "@tailcall/data";
 import {
   b1FromCounts,
@@ -356,10 +357,68 @@ function send(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
+
+function clientIp(req: IncomingMessage): string {
+  const fwd = req.headers["x-forwarded-for"];
+  return (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
+}
+
+/** One rate-limited check, shared by GET /api/check and the MCP check_pool tool. */
+export async function guardedCheck(pool: string, ip: string, baseRates: BaseRates): Promise<{ status: number; body: unknown }> {
+  if (!POOL_RE.test(pool)) return { status: 400, body: { ok: false, error: "That is not a Solana pool address." } };
+  if (running >= MAX_CONCURRENT || !allow(ip, Date.now())) return { status: 429, body: { ok: false, error: "Too many checks right now. Try again in a few minutes." } };
+  running++;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(new Error("timeout")), 170_000);
+  try {
+    const r = await checkPool(pool, { env: process.env as Env, baseRates, signal: ctl.signal });
+    return { status: r.ok ? 200 : r.status, body: r };
+  } catch (e) {
+    const name = e instanceof Error ? e.name : "error";
+    return { status: name === "AbortError" || ctl.signal.aborted ? 504 : 502, body: { ok: false, error: ctl.signal.aborted ? "The check took too long." : `The check failed (${name}).` } };
+  } finally {
+    clearTimeout(timer);
+    running--;
+  }
+}
+
+/** POST /mcp (rewritten to /api/check?mcp=1): Streamable HTTP, JSON responses, no sessions. */
+async function mcpRoute(req: IncomingMessage, res: ServerResponse, baseRates: BaseRates): Promise<void> {
+  if (req.method !== "POST") {
+    res.statusCode = 405;
+    res.setHeader("allow", "POST");
+    res.end();
+    return;
+  }
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    size += (c as Buffer).length;
+    if (size > 65_536) return send(res, 413, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Request too large." } });
+    chunks.push(c as Buffer);
+  }
+  let msg: unknown;
+  try {
+    msg = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error." } });
+  }
+  const deps: McpDeps = { check: (pool, ip) => guardedCheck(pool, ip, baseRates) };
+  const ip = clientIp(req);
+  const out = Array.isArray(msg) ? (await Promise.all(msg.map((m) => handleRpc(m, ip, deps)))).filter((x) => x !== null) : await handleRpc(msg, ip, deps);
+  if (out === null || (Array.isArray(out) && out.length === 0)) {
+    res.statusCode = 202;
+    res.end();
+    return;
+  }
+  send(res, 200, out);
+}
+
 export function makeHandler(baseRates: BaseRates) {
   return async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    if (req.method !== "GET") return send(res, 405, { ok: false, error: "GET only." });
     const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.searchParams.has("mcp")) return mcpRoute(req, res, baseRates);
+    if (req.method !== "GET") return send(res, 405, { ok: false, error: "GET only." });
     if (url.searchParams.has("samples")) {
       if (samplesCache && Date.now() - samplesCache.at < SAMPLES_TTL_MS) return send(res, 200, { ok: true, pools: samplesCache.pools });
       try {
@@ -372,22 +431,7 @@ export function makeHandler(baseRates: BaseRates) {
       }
     }
     const pool = (url.searchParams.get("pool") ?? "").trim();
-    const fwd = req.headers["x-forwarded-for"];
-    const ip = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
-    if (!POOL_RE.test(pool)) return send(res, 400, { ok: false, error: "That is not a Solana pool address." });
-    if (running >= MAX_CONCURRENT || !allow(ip, Date.now())) return send(res, 429, { ok: false, error: "Too many checks right now. Try again in a few minutes." });
-    running++;
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(new Error("timeout")), 170_000);
-    try {
-      const r = await checkPool(pool, { env: process.env as Env, baseRates, signal: ctl.signal });
-      send(res, r.ok ? 200 : r.status, r);
-    } catch (e) {
-      const name = e instanceof Error ? e.name : "error";
-      send(res, name === "AbortError" || ctl.signal.aborted ? 504 : 502, { ok: false, error: ctl.signal.aborted ? "The check took too long." : `The check failed (${name}).` });
-    } finally {
-      clearTimeout(timer);
-      running--;
-    }
+    const r = await guardedCheck(pool, clientIp(req), baseRates);
+    send(res, r.status, r.body);
   };
 }
