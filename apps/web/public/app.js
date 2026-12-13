@@ -658,6 +658,14 @@ function initCheck() {
   const q = new URLSearchParams(location.search).get("pool");
   if (q && POOL_RE.test(q)) { $("pool").value = q; runCheck(q); }
   loadSamples();
+  // Keeps the sealing worker on schedule when GitHub's cron is late: the server dispatches it only
+  // if its last run is over 14 minutes old (apps/web/src/nudge.ts). Once per tab session.
+  try {
+    if (!sessionStorage.getItem("tc-nudge")) {
+      sessionStorage.setItem("tc-nudge", "1");
+      fetch("/api/check?tick=1", { cache: "no-store" }).catch(() => {});
+    }
+  } catch { /* storage blocked: skip */ }
 }
 
 // ---------- published results (tick-state branch) ----------

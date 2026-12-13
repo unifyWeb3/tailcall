@@ -5814,6 +5814,42 @@ async function handleRpc(msg, ip, deps) {
   return rpcError(id, -32601, `Method not found: ${method}`);
 }
 
+// apps/web/src/nudge.ts
+init_define_BASE_RATES();
+var REPO = "unifyWeb3/tailcall";
+var WORKFLOW = "tick.yml";
+var STALE_MS = 14 * 6e4;
+var MIN_GAP_MS = 6e4;
+var lastLook = 0;
+async function nudgeTick(env, fetchFn = fetch, nowMs = Date.now()) {
+  const token = env.GITHUB_DISPATCH_TOKEN;
+  if (!token) return { ok: true, action: "disabled" };
+  if (nowMs - lastLook < MIN_GAP_MS) return { ok: true, action: "throttled" };
+  lastLook = nowMs;
+  const headers = {
+    authorization: `Bearer ${token}`,
+    accept: "application/vnd.github+json",
+    "x-github-api-version": "2022-11-28",
+    "user-agent": "tailcall-tick-nudge"
+  };
+  const base = `https://api.github.com/repos/${REPO}/actions/workflows/${WORKFLOW}`;
+  try {
+    const runs = await fetchFn(`${base}/runs?per_page=1`, { headers });
+    if (!runs.ok) return { ok: false, action: "error" };
+    const body = await runs.json();
+    const last = body.workflow_runs?.[0];
+    if (last) {
+      if (last.status === "in_progress" || last.status === "queued" || last.status === "waiting") return { ok: true, action: "busy" };
+      const at = Date.parse(last.created_at ?? "");
+      if (Number.isFinite(at) && nowMs - at < STALE_MS) return { ok: true, action: "fresh" };
+    }
+    const d = await fetchFn(`${base}/dispatches`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ ref: "main" }) });
+    return d.status === 204 ? { ok: true, action: "dispatched" } : { ok: false, action: "error" };
+  } catch {
+    return { ok: false, action: "error" };
+  }
+}
+
 // packages/data/src/index.ts
 init_define_BASE_RATES();
 
@@ -28152,6 +28188,7 @@ function makeHandler(baseRates) {
   return async function handler(req, res) {
     const url2 = new URL(req.url ?? "/", "http://localhost");
     if (url2.searchParams.has("mcp")) return mcpRoute(req, res, baseRates);
+    if (url2.searchParams.has("tick")) return send(res, 200, await nudgeTick(process.env));
     if (req.method !== "GET") return send(res, 405, { ok: false, error: "GET only." });
     if (url2.searchParams.has("samples")) {
       if (samplesCache && Date.now() - samplesCache.at < SAMPLES_TTL_MS) return send(res, 200, { ok: true, pools: samplesCache.pools });
