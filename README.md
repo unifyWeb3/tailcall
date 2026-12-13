@@ -5,7 +5,7 @@
 # Tailcall
 
 [![MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
-![tests](https://img.shields.io/badge/tests-269%20passing-2FA46A)
+![tests](https://img.shields.io/badge/tests-289%20passing-2FA46A)
 ![network](https://img.shields.io/badge/network-Solana%20devnet-9945FF)
 ![data](https://img.shields.io/badge/data-CoinGecko%20on--chain%20API-8DC63F)
 [![live](https://img.shields.io/badge/live-tailcall.vercel.app-111111)](https://tailcall.vercel.app)
@@ -89,6 +89,14 @@ What you can do with it:
   `pnpm verify:receipt <file>` (or the JSON on stdin) is keyless and recomputes the calibrated p
   from raw, B1 and K, the security blocks, the policy decision, and the hash, refusing with every reason found when
   they do not match. `Share card` downloads a PNG of the same result.
+- **Check a trade's price.** An agent about to swap sends the price its quote implies; Tailcall
+  compares it with CoinGecko's token price and blocks when the gap is too wide (`check_trade_price`
+  over MCP, or `GET /api/check?price=1&token=<mint>&quote_price_usd=<n>`). The receipt is hashed
+  and `pnpm verify:receipt` recomputes the gap, the blocks and the decision. If CoinGecko is
+  down or has no price, you get an error or a BLOCK, never a pass.
+- **Ask why.** `Why this decision` under the verdict lists every reason it blocked, or every check
+  it cleared, each with the number, the limit and the CoinGecko endpoint behind it. Every result
+  also shows how far the pool's own price is from CoinGecko's token price.
 - **See the track record.** The page reads every sealed call straight from the Solana program in
   your browser, with wins, losses, pending and unresolvable calls, a raw-account inspector and
   explorer links. No Tailcall server sits between you and the record.
@@ -161,13 +169,22 @@ so a miss stays listed.
 ## Use it from an agent
 
 Tailcall is also an MCP server (Streamable HTTP, no sessions, no key). It wraps our own API; it is
-not the CoinGecko MCP server. Two tools:
+not the CoinGecko MCP server (it works alongside it: an agent can use CoinGecko's own server for
+market data and Tailcall's for the guardrail). Three tools:
 
 - `check_pool`: the same check as the page, under a risk policy (`conservative`, `balanced` or
   `speculative`), returning the guardrail receipt with `PASS` or `BLOCK`. It shares the page's rate
-  limits (6 checks per IP per 10 minutes).
-- `verify_receipt`: the offline verifier as a tool. It recomputes each calibrated probability,
-  the decision and the receipt hash, and refuses with every reason found.
+  limits (6 checks per IP per 10 minutes). It also returns `why`, the reasons behind the decision.
+  Pass `quote_price_usd` and it runs the trade price check on the pool's token too, and
+  `combined_decision` is `PASS` only when both pass.
+- `check_trade_price`: a price check for an agent trade. Give it the token mint and the USD price
+  your swap quote implies; it compares that with CoinGecko's token price and returns `PASS` or
+  `BLOCK` in a hashed receipt. It blocks when the gap is wider than `max_gap_bps` (default 300 =
+  3%), when CoinGecko reports a last trade older than 15 minutes, or when CoinGecko has no price.
+  One CoinGecko call, no forecast, 30 checks per IP per 10 minutes.
+- `verify_receipt`: the offline verifier as a tool, for both kinds of receipt. It recomputes each
+  calibrated probability, the security blocks, the quote-to-market gap, the decision and the receipt
+  hash, and refuses with every reason found.
 
 ```sh
 claude mcp add --transport http tailcall https://tailcall.vercel.app/mcp
@@ -181,7 +198,8 @@ curl -s https://tailcall.vercel.app/mcp -H 'content-type: application/json' \
 ```
 
 An agent that does not speak MCP can read [`llms.txt`](apps/web/public/llms.txt) and call
-`GET /api/check?pool=` directly. The code is `apps/web/src/mcp.ts`, tested in
+`GET /api/check?pool=` directly, or `GET /api/check?price=1&token=<mint>&quote_price_usd=<n>` for the
+price check. The code is `apps/web/src/mcp.ts`, tested in
 `apps/web/test/mcp.test.ts` (a receipt from `check_pool` passes `verify_receipt`).
 
 ## Verify it yourself in 30 seconds
@@ -295,6 +313,7 @@ client refuses any endpoint outside this list before sending (`packages/data/src
 | `/onchain/networks/solana/pools/{address}` | reserve, quote-side and base-side liquidity, locked liquidity, buyers plus sellers, price, age, DEX |
 | `/onchain/networks/solana/tokens/{address}/info` | mint and freeze authority, honeypot flag, holder count, top-10 holder share, token score; the authorities, the honeypot flag and the top-10 share also gate the guardrail |
 | `/onchain/networks/solana/pools/{address}/ohlcv/minute` | 1-minute and 5-minute candles: lows against the last close, candle gaps, the crash outcome |
+| `/onchain/simple/networks/solana/token_price/{addresses}` | CoinGecko's token price, total reserve and 24h volume: the reference for the trade price check, and the cross-check of the pool's own price on every result |
 | `/onchain/networks/solana/tokens/{address}/top_holders` | top-10 and largest-holder shares |
 | `/onchain/networks/solana/pools/{address}/trades` | buys and sells in the last hour, in count and USD |
 | `/onchain/networks/solana/pools/{address}/liquidity_events` | liquidity adds and removes in the last hour, and the LP outcome |
@@ -354,7 +373,7 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
 git clone https://github.com/unifyWeb3/tailcall && cd tailcall
 pnpm install
 cp .env.example .env          # placeholders only; .env is git-ignored
-SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 269 tests; no network
+SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 289 tests; no network
 git fetch origin tick-state && git worktree add ../tailcall-state origin/tick-state
 pnpm verify --ledger ../tailcall-state/ledger --strict   # every sealed call against devnet; no key, no funds
 ```

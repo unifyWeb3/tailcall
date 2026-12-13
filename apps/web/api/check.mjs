@@ -2087,7 +2087,7 @@ var require_thread_stream = __commonJS({
     var { version: version2 } = require_package();
     var { EventEmitter } = __require("events");
     var { Worker } = __require("worker_threads");
-    var { join: join5 } = __require("path");
+    var { join: join6 } = __require("path");
     var { pathToFileURL } = __require("url");
     var { wait } = require_wait();
     var {
@@ -2139,7 +2139,7 @@ var require_thread_stream = __commonJS({
     function createWorker(stream, opts) {
       const { filename, workerData } = opts;
       const bundlerOverrides = "__bundlerPathsOverrides" in globalThis ? globalThis.__bundlerPathsOverrides : {};
-      const toExecute = bundlerOverrides["thread-stream-worker"] || join5(__dirname, "lib", "worker.js");
+      const toExecute = bundlerOverrides["thread-stream-worker"] || join6(__dirname, "lib", "worker.js");
       const worker = new Worker(toExecute, {
         ...opts.workerOpts,
         name: opts.workerOpts?.name || "thread-stream",
@@ -2653,7 +2653,7 @@ var require_transport = __commonJS({
     var { createRequire } = __require("module");
     var { existsSync: existsSync2 } = __require("node:fs");
     var getCallers = require_caller();
-    var { join: join5, isAbsolute, sep } = __require("node:path");
+    var { join: join6, isAbsolute, sep } = __require("node:path");
     var { fileURLToPath } = __require("node:url");
     var sleep = require_atomic_sleep();
     var onExit = require_on_exit_leak_free();
@@ -2808,7 +2808,7 @@ var require_transport = __commonJS({
         throw new Error("only one of target or targets can be specified");
       }
       if (targets) {
-        target = bundlerOverrides["pino-worker"] || join5(__dirname, "worker.js");
+        target = bundlerOverrides["pino-worker"] || join6(__dirname, "worker.js");
         options.targets = targets.filter((dest) => dest.target).map((dest) => {
           return {
             ...dest,
@@ -2829,7 +2829,7 @@ var require_transport = __commonJS({
         const pipelinesHaveLevel = options.pipelines.some((p) => p.some((t) => t.level != null));
         usesMultistream = options.targets.length + options.pipelines.length > 1 || targetsHaveLevel || pipelinesHaveLevel;
       } else if (pipeline) {
-        target = bundlerOverrides["pino-worker"] || join5(__dirname, "worker.js");
+        target = bundlerOverrides["pino-worker"] || join6(__dirname, "worker.js");
         options.pipelines = [pipeline.map((dest) => {
           return {
             ...dest,
@@ -2856,7 +2856,7 @@ var require_transport = __commonJS({
           return origin;
         }
         if (origin === "pino/file") {
-          return join5(__dirname, "..", "file.js");
+          return join6(__dirname, "..", "file.js");
         }
         let fixTarget2;
         for (const filePath of callers) {
@@ -3842,7 +3842,7 @@ var require_safe_stable_stringify = __commonJS({
               return circularValue;
             }
             let res = "";
-            let join5 = ",";
+            let join6 = ",";
             const originalIndentation = indentation;
             if (Array.isArray(value)) {
               if (value.length === 0) {
@@ -3856,7 +3856,7 @@ var require_safe_stable_stringify = __commonJS({
                 indentation += spacer;
                 res += `
 ${indentation}`;
-                join5 = `,
+                join6 = `,
 ${indentation}`;
               }
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
@@ -3864,13 +3864,13 @@ ${indentation}`;
               for (; i < maximumValuesToStringify - 1; i++) {
                 const tmp2 = stringifyFnReplacer(String(i), value, stack, replacer, spacer, indentation);
                 res += tmp2 !== void 0 ? tmp2 : "null";
-                res += join5;
+                res += join6;
               }
               const tmp = stringifyFnReplacer(String(i), value, stack, replacer, spacer, indentation);
               res += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
-                res += `${join5}"... ${getItemCount(removedKeys)} not stringified"`;
+                res += `${join6}"... ${getItemCount(removedKeys)} not stringified"`;
               }
               if (spacer !== "") {
                 res += `
@@ -3891,7 +3891,7 @@ ${originalIndentation}`;
             let separator = "";
             if (spacer !== "") {
               indentation += spacer;
-              join5 = `,
+              join6 = `,
 ${indentation}`;
               whitespace = " ";
             }
@@ -3905,13 +3905,13 @@ ${indentation}`;
               const tmp = stringifyFnReplacer(key2, value, stack, replacer, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}:${whitespace}${tmp}`;
-                separator = join5;
+                separator = join6;
               }
             }
             if (keyLength > maximumBreadth) {
               const removedKeys = keyLength - maximumBreadth;
               res += `${separator}"...":${whitespace}"${getItemCount(removedKeys)} not stringified"`;
-              separator = join5;
+              separator = join6;
             }
             if (spacer !== "" && separator.length > 1) {
               res = `
@@ -3952,7 +3952,7 @@ ${originalIndentation}`;
             }
             const originalIndentation = indentation;
             let res = "";
-            let join5 = ",";
+            let join6 = ",";
             if (Array.isArray(value)) {
               if (value.length === 0) {
                 return "[]";
@@ -3965,7 +3965,7 @@ ${originalIndentation}`;
                 indentation += spacer;
                 res += `
 ${indentation}`;
-                join5 = `,
+                join6 = `,
 ${indentation}`;
               }
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
@@ -3973,13 +3973,13 @@ ${indentation}`;
               for (; i < maximumValuesToStringify - 1; i++) {
                 const tmp2 = stringifyArrayReplacer(String(i), value[i], stack, replacer, spacer, indentation);
                 res += tmp2 !== void 0 ? tmp2 : "null";
-                res += join5;
+                res += join6;
               }
               const tmp = stringifyArrayReplacer(String(i), value[i], stack, replacer, spacer, indentation);
               res += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
-                res += `${join5}"... ${getItemCount(removedKeys)} not stringified"`;
+                res += `${join6}"... ${getItemCount(removedKeys)} not stringified"`;
               }
               if (spacer !== "") {
                 res += `
@@ -3992,7 +3992,7 @@ ${originalIndentation}`;
             let whitespace = "";
             if (spacer !== "") {
               indentation += spacer;
-              join5 = `,
+              join6 = `,
 ${indentation}`;
               whitespace = " ";
             }
@@ -4001,7 +4001,7 @@ ${indentation}`;
               const tmp = stringifyArrayReplacer(key2, value[key2], stack, replacer, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}:${whitespace}${tmp}`;
-                separator = join5;
+                separator = join6;
               }
             }
             if (spacer !== "" && separator.length > 1) {
@@ -4059,20 +4059,20 @@ ${originalIndentation}`;
               indentation += spacer;
               let res2 = `
 ${indentation}`;
-              const join6 = `,
+              const join7 = `,
 ${indentation}`;
               const maximumValuesToStringify = Math.min(value.length, maximumBreadth);
               let i = 0;
               for (; i < maximumValuesToStringify - 1; i++) {
                 const tmp2 = stringifyIndent(String(i), value[i], stack, spacer, indentation);
                 res2 += tmp2 !== void 0 ? tmp2 : "null";
-                res2 += join6;
+                res2 += join7;
               }
               const tmp = stringifyIndent(String(i), value[i], stack, spacer, indentation);
               res2 += tmp !== void 0 ? tmp : "null";
               if (value.length - 1 > maximumBreadth) {
                 const removedKeys = value.length - maximumBreadth - 1;
-                res2 += `${join6}"... ${getItemCount(removedKeys)} not stringified"`;
+                res2 += `${join7}"... ${getItemCount(removedKeys)} not stringified"`;
               }
               res2 += `
 ${originalIndentation}`;
@@ -4088,16 +4088,16 @@ ${originalIndentation}`;
               return '"[Object]"';
             }
             indentation += spacer;
-            const join5 = `,
+            const join6 = `,
 ${indentation}`;
             let res = "";
             let separator = "";
             let maximumPropertiesToStringify = Math.min(keyLength, maximumBreadth);
             if (isTypedArrayWithEntries(value)) {
-              res += stringifyTypedArray(value, join5, maximumBreadth);
+              res += stringifyTypedArray(value, join6, maximumBreadth);
               keys = keys.slice(value.length);
               maximumPropertiesToStringify -= value.length;
-              separator = join5;
+              separator = join6;
             }
             if (deterministic) {
               keys = sort(keys, comparator);
@@ -4108,13 +4108,13 @@ ${indentation}`;
               const tmp = stringifyIndent(key2, value[key2], stack, spacer, indentation);
               if (tmp !== void 0) {
                 res += `${separator}${strEscape(key2)}: ${tmp}`;
-                separator = join5;
+                separator = join6;
               }
             }
             if (keyLength > maximumBreadth) {
               const removedKeys = keyLength - maximumBreadth;
               res += `${separator}"...": "${getItemCount(removedKeys)} not stringified"`;
-              separator = join5;
+              separator = join6;
             }
             if (separator !== "") {
               res = `
@@ -4670,10 +4670,10 @@ init_define_BASE_RATES();
 
 // apps/web/src/check.ts
 init_define_BASE_RATES();
-import { mkdtempSync, rmSync } from "node:fs";
-import { randomBytes as randomBytes3 } from "node:crypto";
-import { tmpdir } from "node:os";
-import { join as join4 } from "node:path";
+import { mkdtempSync as mkdtempSync2, rmSync as rmSync2 } from "node:fs";
+import { randomBytes as randomBytes4 } from "node:crypto";
+import { tmpdir as tmpdir2 } from "node:os";
+import { join as join5 } from "node:path";
 
 // packages/core/src/index.ts
 init_define_BASE_RATES();
@@ -5609,10 +5609,70 @@ function canonicalOf(r) {
     security: [r.security.mint_authority ?? null, r.security.freeze_authority ?? null, r.security.is_honeypot ?? null, r.security.top10_holders_pct ?? null]
   });
 }
+var STALE_SECS = 900;
+var positive = (s) => {
+  if (s === null || s === void 0) return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+function gapBps(quote, reference) {
+  const q = positive(quote);
+  const r = positive(reference);
+  return q === null || r === null ? null : Math.round(Math.abs(q - r) / r * 1e4);
+}
+function priceBlocks(r) {
+  const out = [];
+  if (gapBps(r.quote_price_usd, r.reference_price_usd) === null) return ["PRICE_DATA_MISSING"];
+  if (gapBps(r.quote_price_usd, r.reference_price_usd) > r.max_gap_bps) out.push("PRICE_GAP_TOO_WIDE");
+  const at = Math.floor(Date.parse(r.checkedAt) / 1e3);
+  if (r.last_trade_ts !== null && Number.isFinite(at) && at - r.last_trade_ts > STALE_SECS) out.push("PRICE_REFERENCE_STALE");
+  return out;
+}
+function priceCanonical(r) {
+  return JSON.stringify({
+    v: 1,
+    kind: "price_check",
+    token: r.token,
+    quote: r.quote_price_usd,
+    reference: r.reference_price_usd,
+    reserve: r.reserve_usd,
+    last_trade_ts: r.last_trade_ts,
+    max_gap_bps: r.max_gap_bps,
+    checkedAt: r.checkedAt
+  });
+}
+function verifyPriceReceipt(r) {
+  const failures = [];
+  const warnings = [];
+  for (const k of ["token", "quote_price_usd", "reference_price_usd", "reserve_usd", "last_trade_ts", "max_gap_bps", "gap_bps", "blocks", "decision", "checkedAt", "receiptSha256"]) {
+    if (!(k in r)) failures.push(`missing field: ${k}`);
+  }
+  if (failures.length) return { failures, warnings };
+  if (r.network !== "solana") failures.push(`network is ${r.network}, not solana`);
+  if (!Number.isInteger(r.max_gap_bps) || r.max_gap_bps < 10 || r.max_gap_bps > 2e3) failures.push(`max_gap_bps ${r.max_gap_bps} is not a whole number from 10 to 2000`);
+  const gap = gapBps(r.quote_price_usd, r.reference_price_usd);
+  if (r.gap_bps !== gap) failures.push(`gap_bps ${r.gap_bps} does not recompute from quote ${r.quote_price_usd} and reference ${r.reference_price_usd} (expected ${gap})`);
+  const blocks = priceBlocks(r);
+  const claimed = Array.isArray(r.blocks) ? r.blocks : null;
+  if (claimed === null || claimed.length !== blocks.length || claimed.some((b, i) => b !== blocks[i])) failures.push(`blocks ${JSON.stringify(claimed)} do not match recomputation ${JSON.stringify(blocks)}`);
+  const expectedDecision = blocks.length === 0 ? "PASS" : "BLOCK";
+  if (r.decision !== expectedDecision) failures.push(`decision is ${r.decision}, recomputation gives ${expectedDecision}`);
+  if (typeof r.receiptSha256 !== "string" || !/^[0-9a-f]{64}$/.test(r.receiptSha256)) {
+    failures.push("receiptSha256 is not a lowercase SHA-256 hex string");
+  } else {
+    const actual = createHash("sha256").update(priceCanonical(r), "utf8").digest("hex");
+    if (actual !== r.receiptSha256) failures.push(`receiptSha256 ${r.receiptSha256} does not match recomputed canonical hash ${actual} (the receipt was edited, or was not issued by Tailcall)`);
+  }
+  const t = Date.parse(r.checkedAt);
+  if (Number.isNaN(t)) failures.push(`checkedAt ${r.checkedAt} is not a date`);
+  else if ((Date.now() - t) / 6e4 > 10) warnings.push(`price check is ${((Date.now() - t) / 6e4).toFixed(0)} minutes old; prices move, so check again before trading`);
+  return { failures, warnings };
+}
 function verifyReceipt(r) {
   const failures = [];
   const warnings = [];
   if (r === null || typeof r !== "object" || Array.isArray(r)) return { failures: ["receipt is not a JSON object"], warnings };
+  if (r.kind === "price_check") return verifyPriceReceipt(r);
   for (const k of ["pool", "policy", "decision", "rules", "calibrationK", "checkedAt", "programId", "baseToken", "model", "security", "receiptSha256"]) {
     if (!(k in r)) failures.push(`missing field: ${k}`);
   }
@@ -5705,6 +5765,13 @@ async function main() {
     process.exit(1);
   }
   console.log("VERIFIES");
+  if (receipt.kind === "price_check") {
+    console.log(`token    ${receipt.token}`);
+    console.log(`decision ${receipt.decision}: quote ${receipt.quote_price_usd} vs CoinGecko ${receipt.reference_price_usd}, gap ${receipt.gap_bps} bps (limit ${receipt.max_gap_bps})`);
+    console.log(`blocks   ${receipt.blocks.length ? receipt.blocks.join(", ") : "none"}`);
+    console.log(`receipt  sha256:${receipt.receiptSha256}`);
+    process.exit(0);
+  }
   console.log(`pool     ${receipt.pool}`);
   console.log(`decision ${receipt.decision} at ${receipt.policy.name} (${receipt.policy.threshold_pct}%)`);
   console.log(`security ${receipt.security.blocks.length ? receipt.security.blocks.join(", ") : "no blocks"}`);
@@ -5713,14 +5780,94 @@ async function main() {
 }
 if (import.meta.url === `file://${process.argv[1]}`) await main();
 
-// apps/web/src/mcp.ts
-var PROGRAM_ID2 = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB";
-var SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
+// apps/web/src/explain.ts
+init_define_BASE_RATES();
+
+// apps/web/src/policy.ts
+init_define_BASE_RATES();
 var POLICIES = {
   conservative: { name: "Conservative", threshold_pct: 75 },
   balanced: { name: "Balanced", threshold_pct: 60 },
   speculative: { name: "Speculative", threshold_pct: 45 }
 };
+
+// apps/web/src/security.ts
+init_define_BASE_RATES();
+var TOP10_BLOCK_PCT2 = 50;
+var known2 = (v) => v !== null && v !== "";
+var authorityActive2 = (v) => v !== "no" && v !== "false";
+function securityBlocks2(f) {
+  const out = [];
+  const top10 = known2(f.top10_holders_pct) ? Number(f.top10_holders_pct) : NaN;
+  if (!known2(f.mint_authority) || !known2(f.freeze_authority) || !Number.isFinite(top10)) out.push("SECURITY_DATA_MISSING");
+  if (known2(f.mint_authority) && authorityActive2(f.mint_authority)) out.push("MINT_AUTHORITY_ACTIVE");
+  if (known2(f.freeze_authority) && authorityActive2(f.freeze_authority)) out.push("FREEZE_AUTHORITY_ACTIVE");
+  if (f.is_honeypot === "yes" || f.is_honeypot === "true") out.push("HONEYPOT_FLAGGED");
+  if (Number.isFinite(top10) && top10 >= TOP10_BLOCK_PCT2) out.push("TOP10_HOLDERS_AT_LEAST_50_PCT");
+  return out;
+}
+function securityOf(features) {
+  const v = (name) => features.find((f) => f.name === name)?.value ?? null;
+  const facts = { mint_authority: v("mint_authority"), freeze_authority: v("freeze_authority"), is_honeypot: v("is_honeypot"), top10_holders_pct: v("top10_holders_pct") };
+  return { ...facts, blocks: securityBlocks2(facts) };
+}
+
+// apps/web/src/explain.ts
+var TOKEN_INFO = "CoinGecko /onchain/networks/solana/tokens/{address}/info";
+var FORECAST = "Tailcall forecast: the analyst's raw p, checked by the verifier, pulled toward the base rate B1";
+var pct = (bps) => `${(bps / 100).toFixed(1)}%`;
+function securityReason(code, s) {
+  switch (code) {
+    case "MINT_AUTHORITY_ACTIVE":
+      return { code, kind: "security", text: `The mint authority is still active (mint_authority = ${s.mint_authority}): the creator can print more supply.`, source: TOKEN_INFO };
+    case "FREEZE_AUTHORITY_ACTIVE":
+      return { code, kind: "security", text: `The freeze authority is still active (freeze_authority = ${s.freeze_authority}): the creator can freeze holders' tokens.`, source: TOKEN_INFO };
+    case "HONEYPOT_FLAGGED":
+      return { code, kind: "security", text: `CoinGecko flags this token as a honeypot (is_honeypot = ${s.is_honeypot}).`, source: TOKEN_INFO };
+    case "TOP10_HOLDERS_AT_LEAST_50_PCT":
+      return { code, kind: "security", text: `The top 10 holders own ${Number(s.top10_holders_pct).toFixed(1)}% of supply, at or above the ${TOP10_BLOCK_PCT2}% limit.`, source: TOKEN_INFO };
+    case "SECURITY_DATA_MISSING":
+      return { code, kind: "security", text: "CoinGecko did not return the mint authority, the freeze authority or the holder share, and missing security data never passes.", source: TOKEN_INFO };
+  }
+}
+function explain(r, policy) {
+  const p = POLICIES[policy];
+  const reasons = [];
+  const cleared = [];
+  for (const x of r.rules) {
+    if (x.p_bps === null) {
+      reasons.push({ code: "NO_FORECAST", kind: "forecast", text: `${x.rule} has no forecast${r.abstain_reason ? ` (${r.abstain_reason})` : ""}, and a missing forecast never passes.`, source: FORECAST });
+      continue;
+    }
+    if (x.p_bps / 100 < p.threshold_pct) {
+      const raw = x.raw_p_bps === null ? "" : ` The analyst said ${pct(x.raw_p_bps)}; it is pulled toward the base rate ${pct(x.b1_bps)} with K = ${r.calibration_k}.`;
+      reasons.push({ code: "BELOW_THRESHOLD", kind: "forecast", text: `${x.rule} is ${pct(x.p_bps)}, below the ${p.name} limit of ${p.threshold_pct}%.${raw}`, source: FORECAST });
+    } else {
+      cleared.push(`${x.rule} ${pct(x.p_bps)} clears the ${p.name} limit of ${p.threshold_pct}%`);
+    }
+    if (x.decision !== "call") {
+      reasons.push({ code: "GATE_BLOCKED", kind: "gate", text: `${x.rule} was held back by its gates${x.failures.length ? `: ${x.failures.join(", ")}` : ` (${x.decision})`}.`, source: "Tailcall verifier and skeptic gates" });
+    }
+  }
+  for (const b of r.security.blocks) reasons.push(securityReason(b, r.security));
+  if (r.security.blocks.length === 0) {
+    cleared.push(`token security is clear: mint authority ${r.security.mint_authority}, freeze authority ${r.security.freeze_authority}, honeypot flag ${r.security.is_honeypot}, top 10 holders ${Number(r.security.top10_holders_pct).toFixed(1)}% (limit ${TOP10_BLOCK_PCT2}%)`);
+  }
+  const decision = reasons.length === 0 ? "PASS" : "BLOCK";
+  return {
+    decision,
+    headline: decision === "PASS" ? `Policy pass at ${p.name}: every check cleared.` : `Blocked at ${p.name}: ${reasons.length} reason${reasons.length === 1 ? "" : "s"}.`,
+    reasons,
+    cleared
+  };
+}
+function explainAll(r) {
+  return { conservative: explain(r, "conservative"), balanced: explain(r, "balanced"), speculative: explain(r, "speculative") };
+}
+
+// apps/web/src/mcp.ts
+var PROGRAM_ID2 = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB";
+var SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
 function guardrailReceipt(r, policy) {
   const p = POLICIES[policy];
   const clears = (x) => x.p_bps !== null && x.p_bps / 100 >= p.threshold_pct;
@@ -5758,14 +5905,29 @@ var TOOLS = [
       type: "object",
       properties: {
         pool: { type: "string", description: "Solana pool address (base58)." },
-        policy: { type: "string", enum: Object.keys(POLICIES), description: "Risk policy: conservative 75%, balanced 60% (default), speculative 45%. Both rules must clear it." }
+        policy: { type: "string", enum: Object.keys(POLICIES), description: "Risk policy: conservative 75%, balanced 60% (default), speculative 45%. Both rules must clear it." },
+        quote_price_usd: { type: "number", description: "Optional. The USD price per one token your swap quote implies. When given, the token's price is also checked against CoinGecko's and combined_decision needs both to pass." },
+        max_gap_bps: { type: "integer", description: "With quote_price_usd: the widest quote-to-market gap allowed, in basis points (10 to 2000, default 300 = 3%)." }
       },
       required: ["pool"]
     }
   },
   {
+    name: "check_trade_price",
+    description: "Price check for an agent trade: compares the price a swap quote implies with CoinGecko's on-chain token price (/onchain/simple/networks/solana/token_price) and returns PASS or BLOCK in a hashed receipt that verify_receipt can check. BLOCKs when the gap is wider than max_gap_bps, when CoinGecko reports a last trade for the token more than 15 minutes old, or when CoinGecko has no price. One CoinGecko call, no forecast, fast. Data provided by CoinGecko. Not financial advice.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        token: { type: "string", description: "Solana token mint address (the token being bought or sold)." },
+        quote_price_usd: { type: "number", description: "USD price per one token implied by the swap quote (for example USD value in divided by tokens out)." },
+        max_gap_bps: { type: "integer", description: "Widest quote-to-market gap allowed, in basis points (10 to 2000, default 300 = 3%)." }
+      },
+      required: ["token", "quote_price_usd"]
+    }
+  },
+  {
     name: "verify_receipt",
-    description: "Verify a Tailcall guardrail receipt offline: recomputes each calibrated probability from raw p, B1 and K, the PASS or BLOCK decision, and the receipt SHA-256. Returns VERIFIES or REFUSED with every reason found. A receipt older than two hours still verifies but carries a staleness warning.",
+    description: "Verify a Tailcall receipt offline, either kind. A pool guardrail receipt (from check_pool): recomputes each calibrated probability from raw p, B1 and K, the token-security blocks, the PASS or BLOCK decision and the SHA-256. A price receipt (from check_trade_price): recomputes the quote-to-market gap, the blocks, the decision and the SHA-256. Returns VERIFIES or REFUSED with every reason found; an old receipt still verifies but carries a staleness warning.",
     inputSchema: {
       type: "object",
       properties: { receipt: { type: ["object", "string"], description: "The receipt object, or its JSON text." } },
@@ -5785,18 +5947,38 @@ async function callTool(name, args, ip, deps) {
     const b = body;
     if (b.ok !== true) return text(`${b.error ?? "The check failed."} (HTTP ${status})`, true);
     const receipt = guardrailReceipt(b, policy);
+    const why = explain(b, policy);
+    let tradePrice;
+    let combined;
+    if (args["quote_price_usd"] !== void 0) {
+      const token = b.base_token;
+      const priced = await deps.price(token, args["quote_price_usd"], args["max_gap_bps"], ip);
+      const pb = priced.body;
+      if (pb.ok !== true) return text(`The forecast ran, but the trade price check failed: ${pb.error ?? "unknown error"} (HTTP ${priced.status}). No combined decision.`, true);
+      tradePrice = pb.receipt;
+      combined = receipt["decision"] === "PASS" && pb.receipt?.decision === "PASS" ? "PASS" : "BLOCK";
+    }
     return text(
       JSON.stringify(
         {
           decision: receipt["decision"],
           policy: receipt["policy"],
+          why,
           receipt,
+          ...tradePrice !== void 0 ? { trade_price: tradePrice, combined_decision: combined } : {},
           note: "PASS or BLOCK is a policy result on two forecasts, not advice. Verify the receipt with verify_receipt. Data provided by CoinGecko; on-chain data by GeckoTerminal."
         },
         null,
         2
       )
     );
+  }
+  if (name === "check_trade_price") {
+    const token = typeof args["token"] === "string" ? args["token"].trim() : "";
+    const { status, body } = await deps.price(token, args["quote_price_usd"], args["max_gap_bps"], ip);
+    const b = body;
+    if (b.ok !== true) return text(`${b.error ?? "The price check failed."} (HTTP ${status})`, true);
+    return text(JSON.stringify({ decision: b.receipt.decision, receipt: b.receipt, note: "A price check, not advice. Prices move: check again right before trading. Verify with verify_receipt. Data provided by CoinGecko." }, null, 2));
   }
   if (name === "verify_receipt") {
     let receipt = args["receipt"];
@@ -5880,26 +6062,12 @@ async function nudgeTick(env, fetchFn = fetch, nowMs = Date.now()) {
   }
 }
 
-// apps/web/src/security.ts
+// apps/web/src/trade.ts
 init_define_BASE_RATES();
-var TOP10_BLOCK_PCT2 = 50;
-var known2 = (v) => v !== null && v !== "";
-var authorityActive2 = (v) => v !== "no" && v !== "false";
-function securityBlocks2(f) {
-  const out = [];
-  const top10 = known2(f.top10_holders_pct) ? Number(f.top10_holders_pct) : NaN;
-  if (!known2(f.mint_authority) || !known2(f.freeze_authority) || !Number.isFinite(top10)) out.push("SECURITY_DATA_MISSING");
-  if (known2(f.mint_authority) && authorityActive2(f.mint_authority)) out.push("MINT_AUTHORITY_ACTIVE");
-  if (known2(f.freeze_authority) && authorityActive2(f.freeze_authority)) out.push("FREEZE_AUTHORITY_ACTIVE");
-  if (f.is_honeypot === "yes" || f.is_honeypot === "true") out.push("HONEYPOT_FLAGGED");
-  if (Number.isFinite(top10) && top10 >= TOP10_BLOCK_PCT2) out.push("TOP10_HOLDERS_AT_LEAST_50_PCT");
-  return out;
-}
-function securityOf(features) {
-  const v = (name) => features.find((f) => f.name === name)?.value ?? null;
-  const facts = { mint_authority: v("mint_authority"), freeze_authority: v("freeze_authority"), is_honeypot: v("is_honeypot"), top10_holders_pct: v("top10_holders_pct") };
-  return { ...facts, blocks: securityBlocks2(facts) };
-}
+import { mkdtempSync, rmSync } from "node:fs";
+import { randomBytes as randomBytes3 } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join as join4 } from "node:path";
 
 // packages/data/src/index.ts
 init_define_BASE_RATES();
@@ -6718,8 +6886,9 @@ var CoingeckoClient = class {
   }
 };
 var ALLOWED_ENDPOINT_PREFIX = "/onchain/networks/solana/";
+var SIMPLE_TOKEN_PRICE_ENDPOINT = "/onchain/simple/networks/solana/token_price/{addresses}";
 function endpointAllowed(endpoint) {
-  return endpoint === "/key" || endpoint.startsWith(ALLOWED_ENDPOINT_PREFIX) && !endpoint.includes("..");
+  return endpoint === "/key" || endpoint === SIMPLE_TOKEN_PRICE_ENDPOINT || endpoint.startsWith(ALLOWED_ENDPOINT_PREFIX) && !endpoint.includes("..");
 }
 
 // packages/data/src/schemas.ts
@@ -26721,6 +26890,20 @@ function checkPoolList(body) {
 function checkTokenInfo(body, requestedAddress) {
   return withSchema(tokenInfoSchema, body, (t) => t.data.attributes.address === requestedAddress ? [] : ["token address differs from the requested one"]);
 }
+var byAddress = (v) => external_exports.record(external_exports.string(), v);
+var simpleTokenPriceSchema = external_exports.object({
+  data: external_exports.object({
+    attributes: external_exports.object({
+      token_prices: byAddress(decimalString.nullable()),
+      total_reserve_in_usd: byAddress(decimalString.nullable()).optional(),
+      h24_volume_usd: byAddress(decimalString.nullable()).optional(),
+      last_trade_timestamp: byAddress(external_exports.union([external_exports.string().regex(/^\d+$/), external_exports.number().int().nonnegative()]).nullable()).optional()
+    }).loose()
+  }).loose()
+}).loose();
+function checkSimpleTokenPrice(body) {
+  return withSchema(simpleTokenPriceSchema, body, () => []);
+}
 function checkTopHolders(body) {
   return withSchema(topHoldersSchema, body, () => []);
 }
@@ -26799,6 +26982,136 @@ async function refreshKeyStatus(rt, signal) {
 
 // packages/data/src/purgeStores.ts
 init_define_BASE_RATES();
+
+// apps/web/src/price.ts
+init_define_BASE_RATES();
+var DEFAULT_MAX_GAP_BPS = 300;
+var MIN_MAX_GAP_BPS = 10;
+var MAX_MAX_GAP_BPS = 2e3;
+var STALE_SECS2 = 900;
+var PRICE_ENDPOINT = SIMPLE_TOKEN_PRICE_ENDPOINT;
+var positive2 = (s) => {
+  if (s === null) return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+function gapBps2(quote, reference) {
+  const q = positive2(quote);
+  const r = positive2(reference);
+  if (q === null || r === null) return null;
+  return Math.round(Math.abs(q - r) / r * 1e4);
+}
+function priceBlocks2(f) {
+  const out = [];
+  const gap = gapBps2(f.quote, f.reference);
+  if (gap === null) {
+    out.push("PRICE_DATA_MISSING");
+    return out;
+  }
+  if (gap > f.maxGapBps) out.push("PRICE_GAP_TOO_WIDE");
+  const at = Math.floor(Date.parse(f.checkedAt) / 1e3);
+  if (f.lastTradeTs !== null && Number.isFinite(at) && at - f.lastTradeTs > STALE_SECS2) out.push("PRICE_REFERENCE_STALE");
+  return out;
+}
+function priceCanonical2(r) {
+  return JSON.stringify({
+    v: 1,
+    kind: "price_check",
+    token: r.token,
+    quote: r.quote_price_usd,
+    reference: r.reference_price_usd,
+    reserve: r.reserve_usd,
+    last_trade_ts: r.last_trade_ts,
+    max_gap_bps: r.max_gap_bps,
+    checkedAt: r.checkedAt
+  });
+}
+function buildPriceReceipt(input2, ref, checkedAt) {
+  const gap = gapBps2(input2.quote_price_usd, ref.price_usd);
+  const q = Number(input2.quote_price_usd);
+  const r = positive2(ref.price_usd);
+  const blocks = priceBlocks2({ quote: input2.quote_price_usd, reference: ref.price_usd, lastTradeTs: ref.last_trade_ts, maxGapBps: input2.max_gap_bps, checkedAt });
+  const core = { token: input2.token, quote_price_usd: input2.quote_price_usd, reference_price_usd: ref.price_usd, reserve_usd: ref.reserve_usd, last_trade_ts: ref.last_trade_ts, max_gap_bps: input2.max_gap_bps, checkedAt };
+  return {
+    kind: "price_check",
+    token: input2.token,
+    network: "solana",
+    quote_price_usd: input2.quote_price_usd,
+    reference_price_usd: ref.price_usd,
+    reserve_usd: ref.reserve_usd,
+    last_trade_ts: ref.last_trade_ts,
+    max_gap_bps: input2.max_gap_bps,
+    gap_bps: gap,
+    direction: r === null ? null : q > r ? "quote_above_market" : q < r ? "quote_below_market" : "equal",
+    blocks,
+    decision: blocks.length === 0 ? "PASS" : "BLOCK",
+    checkedAt,
+    source: { endpoint: PRICE_ENDPOINT, fetched_at: ref.fetched_at },
+    receiptSha256: sha256Hex(utf8(priceCanonical2(core)))
+  };
+}
+function parsePriceInput(quote, maxGap) {
+  const q = typeof quote === "number" ? quote : typeof quote === "string" && quote.trim() !== "" ? Number(quote) : NaN;
+  if (!Number.isFinite(q) || q <= 0 || q > 1e12) return { ok: false, error: "quote_price_usd must be a positive number (USD per one token)." };
+  const m = maxGap === void 0 || maxGap === null || maxGap === "" ? DEFAULT_MAX_GAP_BPS : typeof maxGap === "number" ? maxGap : Number(maxGap);
+  if (!Number.isInteger(m) || m < MIN_MAX_GAP_BPS || m > MAX_MAX_GAP_BPS) return { ok: false, error: `max_gap_bps must be a whole number from ${MIN_MAX_GAP_BPS} to ${MAX_MAX_GAP_BPS}.` };
+  return { ok: true, quote_price_usd: String(q), max_gap_bps: m };
+}
+async function fetchReference(client, token, signal) {
+  const res = await client.get(
+    PRICE_ENDPOINT,
+    { addresses: token, include_total_reserve_in_usd: "true", include_24hr_vol: "true" },
+    signal ? { signal, headroomExempt: true } : { headroomExempt: true }
+  );
+  const fetched_at = new Date(res.fetchedAtMs).toISOString();
+  if (res.status !== 200) return { price_usd: null, reserve_usd: null, last_trade_ts: null, fetched_at };
+  const checked = checkSimpleTokenPrice(res.body);
+  if (!checked.ok) return { price_usd: null, reserve_usd: null, last_trade_ts: null, fetched_at };
+  const a = checked.value.data.attributes;
+  const ts = a.last_trade_timestamp?.[token];
+  return {
+    price_usd: a.token_prices[token] ?? null,
+    reserve_usd: a.total_reserve_in_usd?.[token] ?? null,
+    last_trade_ts: ts === null || ts === void 0 ? null : Number(ts),
+    fetched_at
+  };
+}
+
+// apps/web/src/common.ts
+init_define_BASE_RATES();
+var POOL_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+var silentLog = () => {
+  const noop = () => {
+  };
+  const l = { level: "silent", trace: noop, debug: noop, info: noop, warn: noop, error: noop, fatal: noop, silent: noop };
+  l["child"] = () => l;
+  return l;
+};
+
+// apps/web/src/trade.ts
+async function checkTradePrice(token, quote, maxGap, deps) {
+  if (!POOL_RE.test(token)) return { ok: false, status: 400, error: "token must be a Solana token mint address." };
+  const input2 = parsePriceInput(quote, maxGap);
+  if (!input2.ok) return { ok: false, status: 400, error: input2.error };
+  const apiKey = deps.env["COINGECKO_API_KEY"];
+  if (apiKey === void 0 || apiKey === "") return { ok: false, status: 503, error: "The price check is not configured on this deployment (no CoinGecko key)." };
+  const fetchFn = deps.fetchFn ?? ((u, i) => fetch(u, i));
+  const dir = mkdtempSync(join4(tmpdir(), "tailcall-price-"));
+  const ledgerKey = randomBytes3(32);
+  const cfg = { provider: "key", coingeckoApiKey: apiKey, rpmBudget: 60, ledgerKey, subKeys: deriveSubKeys(ledgerKey), publishEvidenceHashes: false, dataDir: dir, secrets: [apiKey] };
+  const rt = openRuntime(cfg, silentLog(), { fetchFn });
+  try {
+    await refreshKeyStatus(rt, deps.signal);
+    const ref = await fetchReference(rt.client, token, deps.signal);
+    const at = (deps.now ?? (() => /* @__PURE__ */ new Date()))().toISOString();
+    return { ok: true, receipt: buildPriceReceipt({ token, quote_price_usd: input2.quote_price_usd, max_gap_bps: input2.max_gap_bps }, ref, at) };
+  } catch (e) {
+    return { ok: false, status: e instanceof Error && e.name === "AbortError" ? 504 : 502, error: `The price check failed (${e instanceof Error ? e.name : "error"}).` };
+  } finally {
+    rt.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 // packages/agent/src/index.ts
 init_define_BASE_RATES();
@@ -27974,15 +28287,7 @@ async function runPipeline(c, deps) {
 init_define_BASE_RATES();
 
 // apps/web/src/check.ts
-var POOL_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 var CHECK_DEFAULT_K = "0.1";
-var silentLog = () => {
-  const noop = () => {
-  };
-  const l = { level: "silent", trace: noop, debug: noop, info: noop, warn: noop, error: noop, fatal: noop, silent: noop };
-  l["child"] = () => l;
-  return l;
-};
 var strip = (id) => id.replace(/^solana_/, "");
 function endpointOf(name) {
   try {
@@ -28018,7 +28323,7 @@ function llmFailureReason(error62) {
   if (error62.startsWith("network")) return "language model request failed: network or parse failure";
   return "language model request failed";
 }
-function toResult(card, kE4, b1, baseToken) {
+function toResult(card, kE4, b1, baseToken, market = null) {
   const rules = RULE_NAMES.map((rule) => {
     const d = card.rules.find((r) => r.rule === rule);
     const call = card.calls.find((c) => c.rule === rule);
@@ -28048,6 +28353,8 @@ function toResult(card, kE4, b1, baseToken) {
     calibration_k: kText(kE4),
     receipt_hash: receiptHash({ pool: card.pool, base_token: baseToken, calibration_k: kText(kE4), generated_at: card.generated_at, model: card.model, rules, security: { mint_authority: security.mint_authority, freeze_authority: security.freeze_authority, is_honeypot: security.is_honeypot, top10_holders_pct: security.top10_holders_pct } }),
     security,
+    market,
+    why: explainAll({ rules, security, abstain_reason: card.abstain_reason, calibration_k: kText(kE4) }),
     rules,
     features: card.features.map((f) => ({
       name: f.name,
@@ -28076,9 +28383,9 @@ async function checkPool(pool, deps) {
     return x ? b1FromCounts(x.resolved, x.yes) : 5e3;
   };
   const fetchFn = deps.fetchFn ?? ((u, i) => fetch(u, i));
-  const dir = mkdtempSync(join4(tmpdir(), "tailcall-check-"));
+  const dir = mkdtempSync2(join5(tmpdir2(), "tailcall-check-"));
   const secrets = [apiKey, deps.env["LLM_API_KEY"]].filter((s) => typeof s === "string" && s.length >= 8);
-  const ledgerKey = randomBytes3(32);
+  const ledgerKey = randomBytes4(32);
   const cfg = { provider: "key", coingeckoApiKey: apiKey, rpmBudget: 60, ledgerKey, subKeys: deriveSubKeys(ledgerKey), publishEvidenceHashes: false, dataDir: dir, secrets };
   const rt = openRuntime(cfg, silentLog(), { fetchFn });
   try {
@@ -28129,17 +28436,27 @@ async function checkPool(pool, deps) {
     if (lastAnalystError !== void 0 && card.abstain_reason?.endsWith("analyst returned no valid answer")) {
       card = { ...card, abstain_reason: `${card.abstain_reason} (${llmFailureReason(lastAnalystError)})` };
     }
-    return toResult(card, kE4, b1, strip(baseId));
+    let market = null;
+    try {
+      const poolPrice = card.features.find((f) => f.name === "price_usd")?.value ?? null;
+      const ref = await fetchReference(rt.client, strip(baseId), deps.signal);
+      if (poolPrice !== null && ref.price_usd !== null) {
+        market = { pool_price_usd: poolPrice, reference_price_usd: ref.price_usd, gap_bps: gapBps2(poolPrice, ref.price_usd), reserve_usd: ref.reserve_usd, last_trade_ts: ref.last_trade_ts, endpoint: PRICE_ENDPOINT, fetched_at: ref.fetched_at };
+      }
+    } catch {
+      market = null;
+    }
+    return toResult(card, kE4, b1, strip(baseId), market);
   } finally {
     rt.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync2(dir, { recursive: true, force: true });
   }
 }
 async function samplePools(deps) {
   const apiKey = deps.env["COINGECKO_API_KEY"];
   if (apiKey === void 0 || apiKey === "") return { ok: false, status: 503, error: "The check is not configured on this deployment (no CoinGecko key)." };
-  const dir = mkdtempSync(join4(tmpdir(), "tailcall-samples-"));
-  const ledgerKey = randomBytes3(32);
+  const dir = mkdtempSync2(join5(tmpdir2(), "tailcall-samples-"));
+  const ledgerKey = randomBytes4(32);
   const cfg = { provider: "key", coingeckoApiKey: apiKey, rpmBudget: 60, ledgerKey, subKeys: deriveSubKeys(ledgerKey), publishEvidenceHashes: false, dataDir: dir, secrets: [apiKey] };
   const rt = openRuntime(cfg, silentLog(), deps.fetchFn ? { fetchFn: deps.fetchFn } : {});
   try {
@@ -28160,7 +28477,7 @@ async function samplePools(deps) {
     return out;
   } finally {
     rt.close();
-    rmSync(dir, { recursive: true, force: true });
+    rmSync2(dir, { recursive: true, force: true });
   }
 }
 var WINDOW_MS = 10 * 6e4;
@@ -28170,6 +28487,18 @@ var seen = /* @__PURE__ */ new Map();
 var running = 0;
 var SAMPLES_TTL_MS = 5 * 6e4;
 var samplesCache = null;
+var priceSeen = /* @__PURE__ */ new Map();
+var PRICE_PER_IP = 30;
+function allowPrice(ip, nowMs) {
+  const recent = (priceSeen.get(ip) ?? []).filter((t) => nowMs - t < WINDOW_MS);
+  if (recent.length >= PRICE_PER_IP) {
+    priceSeen.set(ip, recent);
+    return false;
+  }
+  recent.push(nowMs);
+  priceSeen.set(ip, recent);
+  return true;
+}
 function allow(ip, nowMs) {
   const recent = (seen.get(ip) ?? []).filter((t) => nowMs - t < WINDOW_MS);
   if (recent.length >= PER_IP) {
@@ -28190,6 +28519,17 @@ function send(res, status, body) {
 function clientIp(req) {
   const fwd = req.headers["x-forwarded-for"];
   return (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
+}
+async function guardedPrice(token, quote, maxGap, ip) {
+  if (!allowPrice(ip, Date.now())) return { status: 429, body: { ok: false, error: "Too many price checks right now. Try again in a few minutes." } };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(new Error("timeout")), 6e4);
+  try {
+    const r = await checkTradePrice(token, quote, maxGap, { env: process.env, signal: ctl.signal });
+    return r.ok ? { status: 200, body: { ok: true, receipt: r.receipt } } : { status: r.status, body: { ok: false, error: r.error } };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 async function guardedCheck(pool, ip, baseRates) {
   if (!POOL_RE.test(pool)) return { status: 400, body: { ok: false, error: "That is not a Solana pool address." } };
@@ -28228,7 +28568,7 @@ async function mcpRoute(req, res, baseRates) {
   } catch {
     return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error." } });
   }
-  const deps = { check: (pool, ip2) => guardedCheck(pool, ip2, baseRates) };
+  const deps = { check: (pool, ip2) => guardedCheck(pool, ip2, baseRates), price: (token, quote, maxGap, ip2) => guardedPrice(token, quote, maxGap, ip2) };
   const ip = clientIp(req);
   const out = Array.isArray(msg) ? (await Promise.all(msg.map((m) => handleRpc(m, ip, deps)))).filter((x) => x !== null) : await handleRpc(msg, ip, deps);
   if (out === null || Array.isArray(out) && out.length === 0) {
@@ -28243,6 +28583,10 @@ function makeHandler(baseRates) {
     const url2 = new URL(req.url ?? "/", "http://localhost");
     if (url2.searchParams.has("mcp")) return mcpRoute(req, res, baseRates);
     if (url2.searchParams.has("tick")) return send(res, 200, await nudgeTick(process.env));
+    if (url2.searchParams.has("price") && req.method === "GET") {
+      const r2 = await guardedPrice(url2.searchParams.get("token") ?? "", url2.searchParams.get("quote_price_usd"), url2.searchParams.get("max_gap_bps"), clientIp(req));
+      return send(res, r2.status, r2.body);
+    }
     if (req.method !== "GET") return send(res, 405, { ok: false, error: "GET only." });
     if (url2.searchParams.has("samples")) {
       if (samplesCache && Date.now() - samplesCache.at < SAMPLES_TTL_MS) return send(res, 200, { ok: true, pools: samplesCache.pools });

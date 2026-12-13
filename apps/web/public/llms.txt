@@ -11,7 +11,9 @@ financial advice. No edge is claimed.
 ## If you are an AI agent about to swap into a Solana pool
 
 MCP clients: add `https://tailcall.vercel.app/mcp` (Streamable HTTP, no key). Tools: `check_pool`
-(pool, policy) returns the receipt with PASS or BLOCK; `verify_receipt` checks one. The steps below
+(pool, policy, optional quote_price_usd) returns the receipt with PASS or BLOCK and why;
+`check_trade_price` (token, quote_price_usd, max_gap_bps) compares a swap quote with CoinGecko's
+token price; `verify_receipt` checks either kind of receipt. The steps below
 are the same thing over plain HTTP.
 
 1. Call `GET https://tailcall.vercel.app/api/check?pool=<pool address>`. It takes up to about a minute.
@@ -32,6 +34,14 @@ are the same thing over plain HTTP.
    `node scripts/verify-receipt.mjs <file>` in the repository. It needs no key and no network. It
    recomputes each calibrated p from raw p, B1 and K, the PASS or BLOCK decision, and the
    `receiptSha256`, and refuses with every reason it finds.
+
+## Before you send the swap: price check
+
+`GET https://tailcall.vercel.app/api/check?price=1&token=<token mint>&quote_price_usd=<USD per token>`
+(`max_gap_bps` optional, 10 to 2000, default 300). The answer is `receipt` with `decision` PASS or
+BLOCK, `gap_bps` and `blocks`: `PRICE_GAP_TOO_WIDE`, `PRICE_REFERENCE_STALE` (CoinGecko reports a last
+trade over 15 minutes old) or `PRICE_DATA_MISSING`. An HTTP error is not a pass: do not trade on one.
+Prices move, so run it right before you send.
 
 ## How to judge whether to trust it
 
