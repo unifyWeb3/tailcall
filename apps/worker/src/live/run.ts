@@ -18,7 +18,7 @@ import { attemptResolution } from "../resolver.js";
 import { DEFAULT_SCOUT } from "../scout.js";
 import { ShadowDb } from "../shadowDb.js";
 import { shadowTick, type TickConfig } from "../tick.js";
-import { LiveEngine, syntheticPool } from "./engine.js";
+import { InvariantError, LiveEngine, syntheticPool } from "./engine.js";
 import { failpointFrom } from "./failpoint.js";
 import { acquireLock, LiveStore } from "./store.js";
 
@@ -224,6 +224,19 @@ export async function runLive(o: LiveOptions): Promise<number> {
       );
     };
 
+    // A scout-phase failure (a 429 reading B1, a CoinGecko outage) must not discard the
+    // reveals/resolves already persisted this tick: log it and retry scout next tick.
+    // Invariant breaches still stop the worker loudly (D78).
+    const tickGuarded = async (): Promise<unknown> => {
+      try {
+        return await tick();
+      } catch (e) {
+        if (e instanceof InvariantError || stop.signal.aborted) throw e;
+        log.error({ err: e instanceof Error ? e.message : String(e) }, "scout tick failed; retry next tick");
+        return { scout_failed: e instanceof Error ? e.name : "error" };
+      }
+    };
+
     // results.json and results.sha256 next to the call records (M5; D83): recomputed from chain
     // state after every tick, so `pnpm verify` can check them. A failure here is logged; it never
     // blocks the state commit.
@@ -244,7 +257,7 @@ export async function runLive(o: LiveOptions): Promise<number> {
     if (o.once) {
       await engine.reconcile(stop.signal);
       await engine.advance(stop.signal);
-      const t = await tick();
+      const t = await tickGuarded();
       await engine.advance(stop.signal);
       await writeResults();
       const states: Record<string, number> = {};
@@ -269,7 +282,7 @@ export async function runLive(o: LiveOptions): Promise<number> {
         }
         await engine.advance(stop.signal);
         if (realClock.nowMs() >= nextTick) {
-          const t = await tick();
+          const t = await tickGuarded();
           log.info({ tick: t, engine: engine.stats }, "live tick done");
           await writeResults();
           nextTick = realClock.nowMs() + tickSecs * 1000;
