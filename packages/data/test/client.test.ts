@@ -142,6 +142,16 @@ describe("endpoint allowlist (README, Data and terms)", () => {
   });
 });
 
+describe("endpoint allow-list", () => {
+  it("allows the Solana token price endpoint and nothing else outside the on-chain prefix", () => {
+    expect(endpointAllowed("/onchain/simple/networks/solana/token_price/{addresses}")).toBe(true);
+    expect(endpointAllowed("/onchain/simple/networks/eth/token_price/{addresses}")).toBe(false);
+    expect(endpointAllowed("/onchain/simple/networks/solana/token_price/abc")).toBe(false);
+    expect(endpointAllowed("/simple/price")).toBe(false);
+    expect(endpointAllowed("/key")).toBe(true);
+  });
+});
+
 describe("secrets", () => {
   it("refuses a request whose params contain the key, without echoing it", async () => {
     let prov!: ScriptedProvider;

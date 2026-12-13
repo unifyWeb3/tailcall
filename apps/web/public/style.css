@@ -670,6 +670,17 @@ tbody tr:last-child td { border-bottom: 0; }
 .verdict-tag.pass { color: var(--pos); background: var(--pos-bg); border-color: color-mix(in srgb, var(--pos) 25%, transparent); }
 .verdict-tag.block { color: var(--neg); background: var(--neg-bg); border-color: color-mix(in srgb, var(--neg) 25%, transparent); }
 .verdict-tag.idle { color: var(--muted); background: var(--tag-bg); }
+.policy-why {
+  margin-top: var(--s3);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink2);
+}
+.policy-why summary { cursor: pointer; color: var(--muted); font-family: var(--font-mono); font-size: 11px; }
+.policy-why ul { margin: var(--s2) 0 0; padding-left: 18px; }
+.policy-why li { margin: 0 0 var(--s2); }
+.policy-why .why-source { display: block; color: var(--muted); font-family: var(--font-mono); font-size: 10px; }
+.policy-why .why-head { margin: var(--s2) 0 0; font-weight: 600; }
 .policy-checks { min-width: 0; }
 .policy-checks span { display: block; }
 .policy-checks .below { color: var(--neg); }

@@ -61,10 +61,72 @@ function canonicalOf(r) {
   });
 }
 
+// ---- trade price receipts (kind "price_check"; mirror of apps/web/src/price.ts) ----
+const STALE_SECS = 900;
+const positive = (s) => {
+  if (s === null || s === undefined) return null;
+  const n = Number(s);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+function gapBps(quote, reference) {
+  const q = positive(quote);
+  const r = positive(reference);
+  return q === null || r === null ? null : Math.round((Math.abs(q - r) / r) * 10_000);
+}
+function priceBlocks(r) {
+  const out = [];
+  if (gapBps(r.quote_price_usd, r.reference_price_usd) === null) return ["PRICE_DATA_MISSING"];
+  if (gapBps(r.quote_price_usd, r.reference_price_usd) > r.max_gap_bps) out.push("PRICE_GAP_TOO_WIDE");
+  const at = Math.floor(Date.parse(r.checkedAt) / 1000);
+  if (r.last_trade_ts !== null && Number.isFinite(at) && at - r.last_trade_ts > STALE_SECS) out.push("PRICE_REFERENCE_STALE");
+  return out;
+}
+function priceCanonical(r) {
+  return JSON.stringify({
+    v: 1,
+    kind: "price_check",
+    token: r.token,
+    quote: r.quote_price_usd,
+    reference: r.reference_price_usd,
+    reserve: r.reserve_usd,
+    last_trade_ts: r.last_trade_ts,
+    max_gap_bps: r.max_gap_bps,
+    checkedAt: r.checkedAt,
+  });
+}
+function verifyPriceReceipt(r) {
+  const failures = [];
+  const warnings = [];
+  for (const k of ["token", "quote_price_usd", "reference_price_usd", "reserve_usd", "last_trade_ts", "max_gap_bps", "gap_bps", "blocks", "decision", "checkedAt", "receiptSha256"]) {
+    if (!(k in r)) failures.push(`missing field: ${k}`);
+  }
+  if (failures.length) return { failures, warnings };
+  if (r.network !== "solana") failures.push(`network is ${r.network}, not solana`);
+  if (!Number.isInteger(r.max_gap_bps) || r.max_gap_bps < 10 || r.max_gap_bps > 2000) failures.push(`max_gap_bps ${r.max_gap_bps} is not a whole number from 10 to 2000`);
+  const gap = gapBps(r.quote_price_usd, r.reference_price_usd);
+  if (r.gap_bps !== gap) failures.push(`gap_bps ${r.gap_bps} does not recompute from quote ${r.quote_price_usd} and reference ${r.reference_price_usd} (expected ${gap})`);
+  const blocks = priceBlocks(r);
+  const claimed = Array.isArray(r.blocks) ? r.blocks : null;
+  if (claimed === null || claimed.length !== blocks.length || claimed.some((b, i) => b !== blocks[i])) failures.push(`blocks ${JSON.stringify(claimed)} do not match recomputation ${JSON.stringify(blocks)}`);
+  const expectedDecision = blocks.length === 0 ? "PASS" : "BLOCK";
+  if (r.decision !== expectedDecision) failures.push(`decision is ${r.decision}, recomputation gives ${expectedDecision}`);
+  if (typeof r.receiptSha256 !== "string" || !/^[0-9a-f]{64}$/.test(r.receiptSha256)) {
+    failures.push("receiptSha256 is not a lowercase SHA-256 hex string");
+  } else {
+    const actual = createHash("sha256").update(priceCanonical(r), "utf8").digest("hex");
+    if (actual !== r.receiptSha256) failures.push(`receiptSha256 ${r.receiptSha256} does not match recomputed canonical hash ${actual} (the receipt was edited, or was not issued by Tailcall)`);
+  }
+  const t = Date.parse(r.checkedAt);
+  if (Number.isNaN(t)) failures.push(`checkedAt ${r.checkedAt} is not a date`);
+  else if ((Date.now() - t) / 60_000 > 10) warnings.push(`price check is ${((Date.now() - t) / 60_000).toFixed(0)} minutes old; prices move, so check again before trading`);
+  return { failures, warnings };
+}
+
 export function verifyReceipt(r) {
   const failures = [];
   const warnings = [];
   if (r === null || typeof r !== "object" || Array.isArray(r)) return { failures: ["receipt is not a JSON object"], warnings };
+  if (r.kind === "price_check") return verifyPriceReceipt(r);
   for (const k of ["pool", "policy", "decision", "rules", "calibrationK", "checkedAt", "programId", "baseToken", "model", "security", "receiptSha256"]) {
     if (!(k in r)) failures.push(`missing field: ${k}`);
   }
@@ -148,6 +210,13 @@ async function main() {
     process.exit(1);
   }
   console.log("VERIFIES");
+  if (receipt.kind === "price_check") {
+    console.log(`token    ${receipt.token}`);
+    console.log(`decision ${receipt.decision}: quote ${receipt.quote_price_usd} vs CoinGecko ${receipt.reference_price_usd}, gap ${receipt.gap_bps} bps (limit ${receipt.max_gap_bps})`);
+    console.log(`blocks   ${receipt.blocks.length ? receipt.blocks.join(", ") : "none"}`);
+    console.log(`receipt  sha256:${receipt.receiptSha256}`);
+    process.exit(0);
+  }
   console.log(`pool     ${receipt.pool}`);
   console.log(`decision ${receipt.decision} at ${receipt.policy.name} (${receipt.policy.threshold_pct}%)`);
   console.log(`security ${receipt.security.blocks.length ? receipt.security.blocks.join(", ") : "no blocks"}`);

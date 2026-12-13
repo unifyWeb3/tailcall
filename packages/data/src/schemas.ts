@@ -200,6 +200,25 @@ export function checkTokenInfo(body: Uint8Array, requestedAddress: string): Chec
   return withSchema(tokenInfoSchema, body, (t) => (t.data.attributes.address === requestedAddress ? [] : ["token address differs from the requested one"]));
 }
 
+// Token price by contract address (/onchain/simple/networks/solana/token_price/{addresses}). Every map
+// is keyed by the requested address; an address CoinGecko does not know is simply absent.
+const byAddress = <T extends z.ZodType>(v: T) => z.record(z.string(), v);
+export const simpleTokenPriceSchema = z.object({
+  data: z.object({
+    attributes: z.object({
+      token_prices: byAddress(decimalString.nullable()),
+      total_reserve_in_usd: byAddress(decimalString.nullable()).optional(),
+      h24_volume_usd: byAddress(decimalString.nullable()).optional(),
+      last_trade_timestamp: byAddress(z.union([z.string().regex(/^\d+$/), z.number().int().nonnegative()]).nullable()).optional(),
+    }).loose(),
+  }).loose(),
+}).loose();
+export type SimpleTokenPrice = z.infer<typeof simpleTokenPriceSchema>;
+
+export function checkSimpleTokenPrice(body: Uint8Array): Checked<SimpleTokenPrice> {
+  return withSchema(simpleTokenPriceSchema, body, () => []);
+}
+
 export function checkTopHolders(body: Uint8Array): Checked<TopHolders> {
   return withSchema(topHoldersSchema, body, () => []);
 }

@@ -15,7 +15,11 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { deriveSubKeys, sha256Hex, utf8 } from "@tailcall/core";
 import { handleRpc, type McpDeps } from "./mcp.js";
 import { nudgeTick } from "./nudge.js";
+import { checkTradePrice } from "./trade.js";
 import { securityOf, type Security, type SecurityFacts } from "./security.js";
+import { explainAll, type Why } from "./explain.js";
+import { fetchReference, gapBps, PRICE_ENDPOINT } from "./price.js";
+import type { PolicyKey } from "./policy.js";
 import { checkPoolList, openRuntime, realClock, refreshKeyStatus, type DataConfig, type Env } from "@tailcall/data";
 import {
   b1FromCounts,
@@ -33,8 +37,8 @@ import {
   type RuleName,
 } from "@tailcall/agent";
 
-/** A Solana address: base58, 32 to 44 characters. Checked before any request is built. */
-export const POOL_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+export { POOL_RE, silentLog } from "./common.js";
+import { POOL_RE, silentLog } from "./common.js";
 
 /** The check page's calibration when CALIBRATION_K is unset: the same K the sealed calls use (D85). */
 export const CHECK_DEFAULT_K = "0.1";
@@ -42,6 +46,17 @@ export const CHECK_DEFAULT_K = "0.1";
 /** Resolved shadow calls per rule (ledger/shadow-spread.json), baked in at build time. */
 export interface BaseRates {
   readonly [rule: string]: { readonly resolved: number; readonly yes: number };
+}
+
+export interface MarketCheck {
+  readonly pool_price_usd: string;
+  readonly reference_price_usd: string;
+  /** Gap between the pool's price and CoinGecko's token price, in basis points of the reference. */
+  readonly gap_bps: number | null;
+  readonly reserve_usd: string | null;
+  readonly last_trade_ts: number | null;
+  readonly endpoint: string;
+  readonly fetched_at: string;
 }
 
 export interface CheckEvidence {
@@ -86,6 +101,14 @@ export interface CheckResult {
   readonly receipt_hash: string;
   /** Token-security facts and the blocks they trigger (security.ts). */
   readonly security: Security;
+  /**
+   * The pool's own price against CoinGecko's token price (the simple token price endpoint), for context.
+   * Informational: it is not part of the receipt and does not change the decision. Null when CoinGecko
+   * returned no token price.
+   */
+  readonly market: MarketCheck | null;
+  /** Why each policy passes or blocks this result, with the data behind each reason (explain.ts). */
+  readonly why: Record<PolicyKey, Why>;
   readonly rules: readonly CheckRule[];
   readonly features: readonly CheckFeature[];
   readonly narrative: { readonly summary: string; readonly claims: readonly { readonly text: string; readonly feature: string; readonly value: string }[] } | null;
@@ -98,15 +121,6 @@ export interface CheckError {
   readonly status: number;
   readonly error: string;
 }
-
-type Logger = Parameters<typeof openRuntime>[1];
-
-const silentLog = (): Logger => {
-  const noop = (): void => {};
-  const l: Record<string, unknown> = { level: "silent", trace: noop, debug: noop, info: noop, warn: noop, error: noop, fatal: noop, silent: noop };
-  l["child"] = () => l;
-  return l as unknown as Logger;
-};
 
 const strip = (id: string): string => id.replace(/^solana_/, "");
 
@@ -167,7 +181,7 @@ export function llmFailureReason(error: string): string {
 }
 
 /** Shapes the pipeline's card into the response: our own forecast, plus feature values with their sources. */
-export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number, baseToken: string): CheckResult {
+export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number, baseToken: string, market: MarketCheck | null = null): CheckResult {
   const rules: CheckRule[] = RULE_NAMES.map((rule) => {
     const d = card.rules.find((r) => r.rule === rule);
     const call = card.calls.find((c) => c.rule === rule);
@@ -198,6 +212,8 @@ export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number, b
     calibration_k: kText(kE4),
     receipt_hash: receiptHash({ pool: card.pool, base_token: baseToken, calibration_k: kText(kE4), generated_at: card.generated_at, model: card.model, rules, security: { mint_authority: security.mint_authority, freeze_authority: security.freeze_authority, is_honeypot: security.is_honeypot, top10_holders_pct: security.top10_holders_pct } }),
     security,
+    market,
+    why: explainAll({ rules, security, abstain_reason: card.abstain_reason, calibration_k: kText(kE4) }),
     rules,
     features: card.features.map((f) => ({
       name: f.name,
@@ -288,7 +304,19 @@ export async function checkPool(pool: string, deps: CheckDeps): Promise<CheckRes
     if (lastAnalystError !== undefined && card.abstain_reason?.endsWith("analyst returned no valid answer")) {
       card = { ...card, abstain_reason: `${card.abstain_reason} (${llmFailureReason(lastAnalystError)})` };
     }
-    return toResult(card, kE4, b1, strip(baseId));
+    // The same token priced by CoinGecko's simple token price: one cheap extra read for context. A failure
+    // here only leaves the cross-check out; it never fails the check.
+    let market: MarketCheck | null = null;
+    try {
+      const poolPrice = card.features.find((f) => f.name === "price_usd")?.value ?? null;
+      const ref = await fetchReference(rt.client, strip(baseId), deps.signal);
+      if (poolPrice !== null && ref.price_usd !== null) {
+        market = { pool_price_usd: poolPrice, reference_price_usd: ref.price_usd, gap_bps: gapBps(poolPrice, ref.price_usd), reserve_usd: ref.reserve_usd, last_trade_ts: ref.last_trade_ts, endpoint: PRICE_ENDPOINT, fetched_at: ref.fetched_at };
+      }
+    } catch {
+      market = null;
+    }
+    return toResult(card, kE4, b1, strip(baseId), market);
   } finally {
     rt.close();
     rmSync(dir, { recursive: true, force: true });
@@ -347,6 +375,20 @@ let running = 0;
 const SAMPLES_TTL_MS = 5 * 60_000;
 let samplesCache: { at: number; pools: SamplePool[] } | null = null;
 
+const priceSeen = new Map<string, number[]>();
+const PRICE_PER_IP = 30;
+/** Price checks are one cheap CoinGecko call with no model, so they get their own, wider window. */
+export function allowPrice(ip: string, nowMs: number): boolean {
+  const recent = (priceSeen.get(ip) ?? []).filter((t) => nowMs - t < WINDOW_MS);
+  if (recent.length >= PRICE_PER_IP) {
+    priceSeen.set(ip, recent);
+    return false;
+  }
+  recent.push(nowMs);
+  priceSeen.set(ip, recent);
+  return true;
+}
+
 export function allow(ip: string, nowMs: number): boolean {
   const recent = (seen.get(ip) ?? []).filter((t) => nowMs - t < WINDOW_MS);
   if (recent.length >= PER_IP) {
@@ -370,6 +412,19 @@ function send(res: ServerResponse, status: number, body: unknown): void {
 function clientIp(req: IncomingMessage): string {
   const fwd = req.headers["x-forwarded-for"];
   return (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
+}
+
+/** One rate-limited price check, shared by GET /api/check?price=1 and the MCP check_trade_price tool. */
+export async function guardedPrice(token: string, quote: unknown, maxGap: unknown, ip: string): Promise<{ status: number; body: unknown }> {
+  if (!allowPrice(ip, Date.now())) return { status: 429, body: { ok: false, error: "Too many price checks right now. Try again in a few minutes." } };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(new Error("timeout")), 60_000);
+  try {
+    const r = await checkTradePrice(token, quote, maxGap, { env: process.env as Env, signal: ctl.signal });
+    return r.ok ? { status: 200, body: { ok: true, receipt: r.receipt } } : { status: r.status, body: { ok: false, error: r.error } };
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** One rate-limited check, shared by GET /api/check and the MCP check_pool tool. */
@@ -412,7 +467,7 @@ async function mcpRoute(req: IncomingMessage, res: ServerResponse, baseRates: Ba
   } catch {
     return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error." } });
   }
-  const deps: McpDeps = { check: (pool, ip) => guardedCheck(pool, ip, baseRates) };
+  const deps: McpDeps = { check: (pool, ip) => guardedCheck(pool, ip, baseRates), price: (token, quote, maxGap, ip) => guardedPrice(token, quote, maxGap, ip) };
   const ip = clientIp(req);
   const out = Array.isArray(msg) ? (await Promise.all(msg.map((m) => handleRpc(m, ip, deps)))).filter((x) => x !== null) : await handleRpc(msg, ip, deps);
   if (out === null || (Array.isArray(out) && out.length === 0)) {
@@ -428,6 +483,10 @@ export function makeHandler(baseRates: BaseRates) {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (url.searchParams.has("mcp")) return mcpRoute(req, res, baseRates);
     if (url.searchParams.has("tick")) return send(res, 200, await nudgeTick(process.env));
+    if (url.searchParams.has("price") && req.method === "GET") {
+      const r = await guardedPrice(url.searchParams.get("token") ?? "", url.searchParams.get("quote_price_usd"), url.searchParams.get("max_gap_bps"), clientIp(req));
+      return send(res, r.status, r.body);
+    }
     if (req.method !== "GET") return send(res, 405, { ok: false, error: "GET only." });
     if (url.searchParams.has("samples")) {
       if (samplesCache && Date.now() - samplesCache.at < SAMPLES_TTL_MS) return send(res, 200, { ok: true, pools: samplesCache.pools });

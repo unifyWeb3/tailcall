@@ -367,7 +367,21 @@ function policyEvaluation(r) {
   const pass = scored.length > 0 && rows.every((x) => x.pct !== null && x.clears && x.gates) && security.length === 0;
   return { policy, rows, security, pass, hasScore: scored.length > 0 };
 }
+// The server explains every policy (apps/web/src/explain.ts); the page only shows the selected one.
+function renderWhy(r) {
+  const box = $("policy-why");
+  const w = r.why && r.why[policyKey];
+  if (!box || !w) { if (box) box.hidden = true; return; }
+  const items = (w.reasons.length ? w.reasons : [])
+    .map((x) => `<li>${esc(x.text)}<span class="why-source">${esc(x.source)}</span></li>`).join("");
+  const cleared = w.cleared.map((x) => `<li>${esc(x)}</li>`).join("");
+  $("policy-why-body").innerHTML = `<p class="why-head">${esc(w.headline)}</p>`
+    + (items ? `<ul>${items}</ul>` : "")
+    + (cleared ? `<p class="why-head">${w.reasons.length ? "Cleared" : "What it checked"}</p><ul>${cleared}</ul>` : "");
+  box.hidden = false;
+}
 function renderPolicy(r) {
+  renderWhy(r);
   const ev = policyEvaluation(r);
   $("policy-summary").textContent = `${ev.policy.label} requires both rules to clear ${ev.policy.minPct.toFixed(1)}% and pass their gates.`;
   if (!ev.hasScore) {
@@ -522,6 +536,15 @@ function renderActions(r) {
   box.querySelector("[data-copy]").addEventListener("click", (e) => copyReceipt(r, ev, e.currentTarget));
   box.querySelector("[data-share]")?.addEventListener("click", () => downloadShareCard(r, ev));
 }
+// The pool's own price against CoinGecko's token price (informational; apps/web/src/check.ts).
+function marketRow(m) {
+  if (!m || m.gap_bps === null) return "n/a";
+  return `${(m.gap_bps / 100).toFixed(2)}% apart`;
+}
+function marketSource(m) {
+  if (!m) return "";
+  return `<br>${esc(m.endpoint.replace("/onchain/simple/networks/solana", "/onchain/simple/…"))}<br>fetched ${esc(m.fetched_at.slice(11, 19))} UTC`;
+}
 function renderFeatures(r) {
   const grid = $("result-features").querySelector(".evidence-grid");
   const allAt = r.features.flatMap((f) => f.evidence.map((e) => e.fetched_at)).sort();
@@ -549,8 +572,9 @@ function renderFeatures(r) {
         ["Reserve", usdValue(reserve)],
         ["24h volume", usdValue(volume)],
         ["Volume / liquidity", ratio],
+        ["Pool vs CoinGecko price", marketRow(r.market), r.market && r.market.gap_bps !== null && r.market.gap_bps >= 300 ? "warn" : ""],
       ])}</dl>
-      <div class="evidence-source">${evidenceSource(r, ["reserve_usd", "volume_h24_usd"])}</div>
+      <div class="evidence-source">${evidenceSource(r, ["reserve_usd", "volume_h24_usd"])}${marketSource(r.market)}</div>
     </article>
     <article class="evidence-card">
       <h4>Token &amp; Holder Hygiene</h4>

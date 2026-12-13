@@ -140,6 +140,8 @@ export class CoingeckoClient {
 
 /** The only CoinGecko endpoints this project calls: Solana on-chain data and our own /key usage. */
 export const ALLOWED_ENDPOINT_PREFIX = "/onchain/networks/solana/";
+/** The one endpoint outside the prefix: CoinGecko's token price by contract address, Solana only (the trade price check). */
+export const SIMPLE_TOKEN_PRICE_ENDPOINT = "/onchain/simple/networks/solana/token_price/{addresses}";
 export function endpointAllowed(endpoint: string): boolean {
-  return endpoint === "/key" || (endpoint.startsWith(ALLOWED_ENDPOINT_PREFIX) && !endpoint.includes(".."));
+  return endpoint === "/key" || endpoint === SIMPLE_TOKEN_PRICE_ENDPOINT || (endpoint.startsWith(ALLOWED_ENDPOINT_PREFIX) && !endpoint.includes(".."));
 }

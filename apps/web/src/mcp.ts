@@ -1,8 +1,11 @@
 // Tailcall as an MCP server (Streamable HTTP, stateless, JSON responses): any MCP client can call
 // the pool check and verify a receipt. Two tools:
-//   check_pool      the same check as GET /api/check, under a risk policy, returning the guardrail
-//                   receipt the page copies ("Copy guardrail JSON")
-//   verify_receipt  scripts/verify-receipt.mjs: recomputes calibrated p, the decision and the hash
+//   check_pool         the same check as GET /api/check, under a risk policy, returning the guardrail
+//                      receipt the page copies ("Copy guardrail JSON") and why it passed or blocked;
+//                      with quote_price_usd it also runs the trade price check
+//   check_trade_price  a swap quote against CoinGecko's token price: PASS or BLOCK, hashed receipt
+//   verify_receipt     scripts/verify-receipt.mjs: recomputes calibrated p, the decision and the hash
+//                      of either kind of receipt
 // This wraps Tailcall's own API; it is not the CoinGecko MCP server. The check shares the page's
 // rate limits. Data provided by CoinGecko (https://www.coingecko.com/en/api/).
 import { verifyReceipt } from "../../../scripts/verify-receipt.mjs";
@@ -11,16 +14,15 @@ import type { Security } from "./security.js";
 export const PROGRAM_ID = "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB";
 const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
-export const POLICIES = {
-  conservative: { name: "Conservative", threshold_pct: 75 },
-  balanced: { name: "Balanced", threshold_pct: 60 },
-  speculative: { name: "Speculative", threshold_pct: 45 },
-} as const;
-export type PolicyKey = keyof typeof POLICIES;
+import { explain } from "./explain.js";
+import { POLICIES, type PolicyKey } from "./policy.js";
+export { POLICIES, type PolicyKey };
 
 export interface McpDeps {
   /** One rate-limited check: the same path as GET /api/check. */
   check(pool: string, ip: string): Promise<{ status: number; body: unknown }>;
+  /** One rate-limited price check: the same path as GET /api/check?price=1. */
+  price(token: string, quote: unknown, maxGapBps: unknown, ip: string): Promise<{ status: number; body: unknown }>;
 }
 
 interface RuleLike {
@@ -38,6 +40,7 @@ interface CheckLike {
   readonly model: string | null;
   readonly generated_at: string;
   readonly calibration_k: string;
+  readonly abstain_reason?: string | null;
   readonly receipt_hash: string;
   readonly security: Security;
   readonly rules: readonly RuleLike[];
@@ -84,14 +87,30 @@ const TOOLS = [
       properties: {
         pool: { type: "string", description: "Solana pool address (base58)." },
         policy: { type: "string", enum: Object.keys(POLICIES), description: "Risk policy: conservative 75%, balanced 60% (default), speculative 45%. Both rules must clear it." },
+        quote_price_usd: { type: "number", description: "Optional. The USD price per one token your swap quote implies. When given, the token's price is also checked against CoinGecko's and combined_decision needs both to pass." },
+        max_gap_bps: { type: "integer", description: "With quote_price_usd: the widest quote-to-market gap allowed, in basis points (10 to 2000, default 300 = 3%)." },
       },
       required: ["pool"],
     },
   },
   {
+    name: "check_trade_price",
+    description:
+      "Price check for an agent trade: compares the price a swap quote implies with CoinGecko's on-chain token price (/onchain/simple/networks/solana/token_price) and returns PASS or BLOCK in a hashed receipt that verify_receipt can check. BLOCKs when the gap is wider than max_gap_bps, when CoinGecko reports a last trade for the token more than 15 minutes old, or when CoinGecko has no price. One CoinGecko call, no forecast, fast. Data provided by CoinGecko. Not financial advice.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        token: { type: "string", description: "Solana token mint address (the token being bought or sold)." },
+        quote_price_usd: { type: "number", description: "USD price per one token implied by the swap quote (for example USD value in divided by tokens out)." },
+        max_gap_bps: { type: "integer", description: "Widest quote-to-market gap allowed, in basis points (10 to 2000, default 300 = 3%)." },
+      },
+      required: ["token", "quote_price_usd"],
+    },
+  },
+  {
     name: "verify_receipt",
     description:
-      "Verify a Tailcall guardrail receipt offline: recomputes each calibrated probability from raw p, B1 and K, the PASS or BLOCK decision, and the receipt SHA-256. Returns VERIFIES or REFUSED with every reason found. A receipt older than two hours still verifies but carries a staleness warning.",
+      "Verify a Tailcall receipt offline, either kind. A pool guardrail receipt (from check_pool): recomputes each calibrated probability from raw p, B1 and K, the token-security blocks, the PASS or BLOCK decision and the SHA-256. A price receipt (from check_trade_price): recomputes the quote-to-market gap, the blocks, the decision and the SHA-256. Returns VERIFIES or REFUSED with every reason found; an old receipt still verifies but carries a staleness warning.",
     inputSchema: {
       type: "object",
       properties: { receipt: { type: ["object", "string"], description: "The receipt object, or its JSON text." } },
@@ -114,18 +133,38 @@ async function callTool(name: string, args: Json, ip: string, deps: McpDeps): Pr
     const b = body as Partial<CheckLike> & { error?: string };
     if (b.ok !== true) return text(`${b.error ?? "The check failed."} (HTTP ${status})`, true);
     const receipt = guardrailReceipt(b as CheckLike, policy as PolicyKey);
+    const why = explain(b as CheckLike, policy as PolicyKey);
+    let tradePrice: unknown;
+    let combined: unknown;
+    if (args["quote_price_usd"] !== undefined) {
+      const token = (b as CheckLike).base_token;
+      const priced = await deps.price(token, args["quote_price_usd"], args["max_gap_bps"], ip);
+      const pb = priced.body as { ok?: boolean; receipt?: { decision?: string }; error?: string };
+      if (pb.ok !== true) return text(`The forecast ran, but the trade price check failed: ${pb.error ?? "unknown error"} (HTTP ${priced.status}). No combined decision.`, true);
+      tradePrice = pb.receipt;
+      combined = receipt["decision"] === "PASS" && pb.receipt?.decision === "PASS" ? "PASS" : "BLOCK";
+    }
     return text(
       JSON.stringify(
         {
           decision: receipt["decision"],
           policy: receipt["policy"],
+          why,
           receipt,
+          ...(tradePrice !== undefined ? { trade_price: tradePrice, combined_decision: combined } : {}),
           note: "PASS or BLOCK is a policy result on two forecasts, not advice. Verify the receipt with verify_receipt. Data provided by CoinGecko; on-chain data by GeckoTerminal.",
         },
         null,
         2,
       ),
     );
+  }
+  if (name === "check_trade_price") {
+    const token = typeof args["token"] === "string" ? args["token"].trim() : "";
+    const { status, body } = await deps.price(token, args["quote_price_usd"], args["max_gap_bps"], ip);
+    const b = body as { ok?: boolean; receipt?: unknown; error?: string };
+    if (b.ok !== true) return text(`${b.error ?? "The price check failed."} (HTTP ${status})`, true);
+    return text(JSON.stringify({ decision: (b.receipt as { decision: string }).decision, receipt: b.receipt, note: "A price check, not advice. Prices move: check again right before trading. Verify with verify_receipt. Data provided by CoinGecko." }, null, 2));
   }
   if (name === "verify_receipt") {
     let receipt: unknown = args["receipt"];

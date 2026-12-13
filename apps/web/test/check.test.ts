@@ -58,6 +58,10 @@ function fakeFetch(opts: { analystP?: [number, number]; missing?: boolean; analy
     else if (path === `/onchain/networks/solana/pools/${POOL}`) body = poolDetailBody(p);
     else if (path === `/onchain/networks/solana/tokens/${MINT}/info`) body = tokenInfoBody(p);
     else if (path.endsWith("/ohlcv/minute")) body = url.searchParams.get("aggregate") === "5" ? ohlcvBody(p, 300, 288) : ohlcvBody(p);
+    else if (path === `/onchain/simple/networks/solana/token_price/${MINT}`) {
+      const own = (poolDetailBody(p) as { data: { attributes: { base_token_price_usd: string } } }).data.attributes.base_token_price_usd;
+      body = { data: { id: "x", type: "simple_token_price", attributes: { token_prices: { [MINT]: String(Number(own) * 1.01) }, total_reserve_in_usd: { [MINT]: "123456.5" }, last_trade_timestamp: { [MINT]: String(Math.floor(Date.now() / 1000)) } } } };
+    }
     else if (path.endsWith("/top_holders")) body = topHoldersBody(p);
     else if (path.endsWith("/trades")) body = tradesBody(p);
     else if (path.endsWith("/liquidity_events")) body = liquidityEventsBody(p);
@@ -100,6 +104,25 @@ describe("check a pool (synthetic)", () => {
     // The answer never carries the keys.
     expect(JSON.stringify(r)).not.toContain(env.COINGECKO_API_KEY);
     expect(JSON.stringify(r)).not.toContain(env.LLM_API_KEY);
+  });
+
+  it("adds CoinGecko's token price as a market cross-check and an explanation per policy, without touching the receipt hash", async () => {
+    const r = (await checkPool(POOL, { env, baseRates: rates, fetchFn: fakeFetch().fn })) as CheckResult;
+    expect(r.market?.endpoint).toBe("/onchain/simple/networks/solana/token_price/{addresses}");
+    expect(r.market?.gap_bps).toBe(99); // the fake CoinGecko price is 1% above the pool's: 0.01 / 1.01 of the reference
+    expect(r.market?.reserve_usd).toBe("123456.5");
+    expect(Object.keys(r.why)).toEqual(["conservative", "balanced", "speculative"]);
+    expect(r.why.speculative.decision).toBe("PASS");
+    expect(r.why.conservative.decision).toBe("BLOCK");
+    expect(r.why.conservative.reasons[0]?.text).toContain("75%");
+  });
+
+  it("a failing token price read only leaves the cross-check out", async () => {
+    const f = fakeFetch();
+    const fn = (async (u: string, i?: RequestInit) => (u.includes("/onchain/simple/") ? new Response("{}", { status: 500 }) : f.fn(u, i))) as typeof fetch;
+    const r = (await checkPool(POOL, { env, baseRates: rates, fetchFn: fn })) as CheckResult;
+    expect(r.ok).toBe(true);
+    expect(r.market).toBeNull();
   });
 
   it("honours CALIBRATION_K=1 (raw p passes through)", async () => {
