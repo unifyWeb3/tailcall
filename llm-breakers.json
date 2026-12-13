@@ -1,10 +1,10 @@
 {
   "v": 1,
-  "saved_at_ms": 1797186727749,
+  "saved_at_ms": 1797186806129,
   "breakers": [
     {
       "model": "minimaxai/minimax-m3.1-flash",
-      "failures": 0,
+      "failures": 1,
       "state": "closed",
       "open_until_ms": null
     },

@@ -3,8 +3,8 @@
   "generated_by": "pnpm results (packages/core/src/results.ts)",
   "program": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
   "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
-  "as_of": 1797186728,
-  "as_of_utc": "2026-12-13T18:32:08.000Z",
+  "as_of": 1797186805,
+  "as_of_utc": "2026-12-13T18:33:25.000Z",
   "cutoff": 1797249600,
   "final": false,
   "definitions": {
@@ -22,10 +22,10 @@
     }
   },
   "counts": {
-    "calls_committed": 23,
-    "call_accounts": 23,
+    "calls_committed": 25,
+    "call_accounts": 25,
     "ledger_records": 22,
-    "sealed_as_of": 23
+    "sealed_as_of": 25
   },
   "rules": {
     "LP_HOLD_1H": {
@@ -61,7 +61,7 @@
     },
     "NO_CRASH_1H": {
       "rule_id": 2,
-      "sealed": 9,
+      "sealed": 11,
       "resolved": 2,
       "yes": 2,
       "no": 0,
@@ -70,7 +70,7 @@
         "API": 6
       },
       "never_revealed": [],
-      "pending": 1,
+      "pending": 3,
       "scored": 2,
       "bs_model_e8": "20430400",
       "bs_b1_e8": "25000000",
@@ -99,7 +99,7 @@
     "C2": {
       "status": "not evaluable",
       "provisional": true,
-      "sealed": 23,
+      "sealed": 25,
       "with_grounding_record": 22
     },
     "C3": {
@@ -108,7 +108,7 @@
     "C4": {
       "status": "not evaluable",
       "provisional": true,
-      "sealed": 23,
+      "sealed": 25,
       "counts_match": false
     },
     "C5": {
@@ -413,6 +413,32 @@
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 3333,
+      "brier_e8": null,
+      "b1_brier_e8": null
+    },
+    {
+      "call_id": "7428578769213764056",
+      "rule": "NO_CRASH_1H",
+      "category": "pending",
+      "t0": 1797187020,
+      "horizon_ts": 1797190620,
+      "p_bps": null,
+      "outcome": null,
+      "unresolvable_code": null,
+      "b1_bps": 9900,
+      "brier_e8": null,
+      "b1_brier_e8": null
+    },
+    {
+      "call_id": "9989563633718795388",
+      "rule": "NO_CRASH_1H",
+      "category": "pending",
+      "t0": 1797187020,
+      "horizon_ts": 1797190620,
+      "p_bps": null,
+      "outcome": null,
+      "unresolvable_code": null,
+      "b1_bps": 9900,
       "brier_e8": null,
       "b1_brier_e8": null
     }
