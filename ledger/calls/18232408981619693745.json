@@ -1,0 +1,31 @@
+{
+  "call_id": "18232408981619693745",
+  "agent_authority": "EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD",
+  "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
+  "call_pda": "2upCMrEK44KfaBxd7qLbtXiBL37YT4G8BSf1QypBjgG4",
+  "pool": "DFqUogrkS9M9EYhrhLRVFUrSA82oMj9aqJyA7r5JHwLV",
+  "rule_id": 1,
+  "t0": 1797189300,
+  "horizon_ts": 1797192900,
+  "p_bps": 3820,
+  "model": "minimaxai/minimax-m3.1-flash",
+  "raw_p_bps": 8200,
+  "b1_bps": 3333,
+  "calibration_k_e4": 1000,
+  "first_pass_grounded": false,
+  "card_grounded": true,
+  "gates_ran": 255,
+  "commitment": "dd0ed2c25ac6ef8e3138381f7b1d1d5123dac19f3c9bb2629d244cf1a81000f7",
+  "canonical_call_bytes": "0101b61930b595e635c7e4899c1193cf52827511fb2f27e7efdd9224271562b25f52b4ee1e6b00000000c4fc1e6b00000000ec0e20a10700b8d5530c2c532deb6e94ba71402abeecfa1c84dac47d5849bf2420c5c0553810ff000601081f2728290000",
+  "salt": "b2ec7190757bc6b82e77dae7ade90e4ac7be7f994edd188a7fb97418c9d6d535",
+  "committed_ts": 1797189089,
+  "status": "Revealed",
+  "outcome": null,
+  "reason_code": null,
+  "tx": {
+    "commit": "2bmpmue4HGjnthevYFiffnzXBfk73dFeKZqFDTjE1ponFwWLwDT7nCJmg3Kp8n8AB8EhQT9e64jZFXCuYoQQ3y9q",
+    "reveal": "5A2LLLCSGh3nvFcoMPZjN5d9m1KvoNt8KVRG6dZwzWTZRSAvU8F1Ri54LnyC3b253R6YSTaz4XdTpbmvmE6eNBCp",
+    "resolve": null,
+    "unresolvable": null
+  }
+}
