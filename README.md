@@ -293,7 +293,7 @@ client refuses any endpoint outside this list before sending (`packages/data/src
 |---|---|
 | `/onchain/networks/solana/new_pools`, `/trending_pools` | the worker's scout; the page's three sample pools |
 | `/onchain/networks/solana/pools/{address}` | reserve, quote-side and base-side liquidity, locked liquidity, buyers plus sellers, price, age, DEX |
-| `/onchain/networks/solana/tokens/{address}/info` | mint and freeze authority, honeypot flag, holder count, token score |
+| `/onchain/networks/solana/tokens/{address}/info` | mint and freeze authority, honeypot flag, holder count, top-10 holder share, token score; the authorities, the honeypot flag and the top-10 share also gate the guardrail |
 | `/onchain/networks/solana/pools/{address}/ohlcv/minute` | 1-minute and 5-minute candles: lows against the last close, candle gaps, the crash outcome |
 | `/onchain/networks/solana/tokens/{address}/top_holders` | top-10 and largest-holder shares |
 | `/onchain/networks/solana/pools/{address}/trades` | buys and sells in the last hour, in count and USD |
