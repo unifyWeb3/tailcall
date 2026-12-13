@@ -2,8 +2,7 @@ name: tick
 # One live worker tick (D2, D64, D65, D78): reconcile with the chain, reveal and resolve due calls,
 # scout and seal new ones, then commit the state to the tick-state branch, never main.
 #
-# Not enabled yet: written in M4, not pushed and not run. Before the first run (docs/PUBLIC_READINESS.md
-# section 7): the `tick` environment holds the secrets and allows only main; the tick-state branch
+# Before the first run: the `tick` environment holds the secrets and allows only main; the tick-state branch
 # exists (orphan, README.md only) and is protected from force pushes and deletion; the program's
 # upgrade authority is revoked (D77), or the worker refuses to start on devnet.
 #
