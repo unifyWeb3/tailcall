@@ -39,7 +39,8 @@ are the same thing over plain HTTP.
   Solana program 3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB (devnet) as a hash before its hour, then
   revealed, then resolved from CoinGecko data. Misses stay listed.
 - The program's upgrade authority is revoked, so its rules cannot change.
-- Check it yourself: `pnpm verify --strict` re-derives every sealed call from devnet.
+- Check it yourself: check out the `tick-state` branch's `ledger/` folder and run
+  `pnpm verify --ledger <that folder> --strict`; it re-derives every sealed call from devnet.
 - Sealed probabilities are shrunk toward the base rate (K = 0.1) because the raw model was
   overconfident on a 135-call shadow record. See "Results" in the README for the numbers.
 
