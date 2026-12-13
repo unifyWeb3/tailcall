@@ -3,8 +3,8 @@
   "generated_by": "pnpm results (packages/core/src/results.ts)",
   "program": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
   "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
-  "as_of": 1797191677,
-  "as_of_utc": "2026-12-13T19:54:37.000Z",
+  "as_of": 1797192890,
+  "as_of_utc": "2026-12-13T20:14:50.000Z",
   "cutoff": 1797249600,
   "final": false,
   "definitions": {
@@ -22,15 +22,15 @@
     }
   },
   "counts": {
-    "calls_committed": 30,
-    "call_accounts": 30,
+    "calls_committed": 32,
+    "call_accounts": 32,
     "ledger_records": 25,
-    "sealed_as_of": 30
+    "sealed_as_of": 32
   },
   "rules": {
     "LP_HOLD_1H": {
       "rule_id": 1,
-      "sealed": 17,
+      "sealed": 19,
       "resolved": 7,
       "yes": 5,
       "no": 2,
@@ -39,7 +39,7 @@
         "API": 7
       },
       "never_revealed": [],
-      "pending": 3,
+      "pending": 5,
       "scored": 7,
       "bs_model_e8": "32739000",
       "bs_b1_e8": "56973650",
@@ -99,7 +99,7 @@
     "C2": {
       "status": "not evaluable",
       "provisional": true,
-      "sealed": 30,
+      "sealed": 32,
       "with_grounding_record": 25
     },
     "C3": {
@@ -108,7 +108,7 @@
     "C4": {
       "status": "falsified",
       "provisional": true,
-      "sealed": 30,
+      "sealed": 32,
       "counts_match": false
     },
     "C5": {
@@ -504,6 +504,32 @@
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 9900,
+      "brier_e8": null,
+      "b1_brier_e8": null
+    },
+    {
+      "call_id": "12107740862565292365",
+      "rule": "LP_HOLD_1H",
+      "category": "pending",
+      "t0": 1797193080,
+      "horizon_ts": 1797196680,
+      "p_bps": null,
+      "outcome": null,
+      "unresolvable_code": null,
+      "b1_bps": 7143,
+      "brier_e8": null,
+      "b1_brier_e8": null
+    },
+    {
+      "call_id": "12108439041457554642",
+      "rule": "LP_HOLD_1H",
+      "category": "pending",
+      "t0": 1797193080,
+      "horizon_ts": 1797196680,
+      "p_bps": null,
+      "outcome": null,
+      "unresolvable_code": null,
+      "b1_bps": 7143,
       "brier_e8": null,
       "b1_brier_e8": null
     }
