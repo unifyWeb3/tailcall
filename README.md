@@ -360,12 +360,19 @@ answer.
 | The check page | Runs the same agent code and the same K as the sealed worker | Its answers are not sealed; only the worker's calls enter the record |
 | The worker | GitHub Actions cron, every 13 minutes | Scheduled runs can be delayed by GitHub; a missed tick means fewer calls, never an edited one |
 
-### Limitations
+### Where it stops
 
-- Two rules, one-hour horizon, Solana only, devnet records.
+- Two rules only (`LP_HOLD_1H`, `NO_CRASH_1H`), on a Solana devnet program, for PumpSwap and the venues the scout lists.
+- One-hour horizon, Solana only, devnet records.
+- Calls are sealed a few minutes before their hour; resolution runs at the horizon plus 10 minutes.
+- A call that cannot be resolved within 6 hours is marked unresolvable on chain and stays in the record, unscored; the resolver retries for six hours before giving up.
 - The shadow record does not show skill over the base rate.
-- 13 sealed calls were marked unresolvable after six hours of CoinGecko API failures for their outcome window. They stay in the record, unscored; the resolver retries for six hours before giving up.
+- As of 2026-12-14 12:00 UTC, the record's own `ledger/results.json` on `tick-state` reads: 63 sealed, 41 resolved, 13 unresolvable (13 `API`, after CoinGecko API failures for their outcome window), 9 pending.
+- `LP_HOLD_1H` BSS 0.260, 95% interval -0.082 to 0.478 (23 resolved).
+- `NO_CRASH_1H` BSS 0.085, 95% interval -0.053 to 0.141 (18 resolved).
+- On 14 Dec, between about 04:00 and 09:30 UTC, the GitHub tick skipped its credit reading after a devnet rate limit and refused to resolve; 10 calls waited and were resolved at 09:30 once fixed (commit c306ff3).
 - The check page's answer is not sealed and not part of the record.
+- Tailcall does not name a motive for any address and does not give trading advice. Use it as one input.
 - Not financial advice.
 
 ## How the CoinGecko API is used
