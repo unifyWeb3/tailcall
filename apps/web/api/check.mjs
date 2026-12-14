@@ -19542,7 +19542,8 @@ function formatCheck(pool, body, policy) {
   const why = explain(body, policy);
   const rules = receipt["rules"];
   const threshold = POLICIES[policy].threshold_pct;
-  const reason = why.reasons[0]?.text ?? why.cleared[0] ?? why.headline;
+  const dataGap = (body.abstain_reason ?? "").includes("pool detail missing or invalid");
+  const reason = dataGap ? "CoinGecko did not return this pool's detail on this attempt, so no forecast was made. Send the pool again in a minute." : why.reasons[0]?.text ?? why.cleared[0] ?? why.headline;
   const snapshot = formatSnapshot(body.features);
   return [
     `Verdict: ${receipt["decision"]}`,
@@ -42901,7 +42902,10 @@ var ge = (a, min) => {
 function universeFailures(set2, t0, source) {
   const f = [];
   const pool = set2.get("pool_detail");
-  if (!pool || !pool.valid) return ["pool detail missing or invalid"];
+  if (!pool || !pool.valid) {
+    const issue2 = pool?.issues[0];
+    return [`pool detail missing or invalid${issue2 ? ` (${issue2})` : pool && pool.status !== 200 ? ` (HTTP ${pool.status})` : ""}`];
+  }
   const a = "/data/attributes";
   if (source === "other") f.push("pool did not come from new_pools or trending_pools");
   if (scalarAt(pool.json, `${a}/launchpad_details/completed`) === "false") f.push("bonding-curve pool (launchpad not completed)");

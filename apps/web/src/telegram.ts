@@ -152,7 +152,12 @@ export function formatCheck(pool: string, body: CheckLike, policy: PolicyKey): s
   const why = explain(body, policy);
   const rules = receipt["rules"] as { rule: string; p_pct: number | null; clears_policy: boolean }[];
   const threshold = POLICIES[policy].threshold_pct;
-  const reason = why.reasons[0]?.text ?? why.cleared[0] ?? why.headline;
+  // A missing CoinGecko pool detail is a transient data gap, not a judgment on the pool. Say what
+  // happened and what to do, instead of repeating the pipeline's internal gate name.
+  const dataGap = (body.abstain_reason ?? "").includes("pool detail missing or invalid");
+  const reason = dataGap
+    ? "CoinGecko did not return this pool's detail on this attempt, so no forecast was made. Send the pool again in a minute."
+    : why.reasons[0]?.text ?? why.cleared[0] ?? why.headline;
   const snapshot = formatSnapshot(body.features);
   return [
     `Verdict: ${receipt["decision"] as string}`,

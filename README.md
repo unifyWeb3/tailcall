@@ -250,8 +250,10 @@ same CoinGecko fields the forecast used: price, the last hour's change, 24h volu
 holders and top-10 share, then 1h buys and sells and how that hour compares with the day's pace. It
 is not a second forecast.
 
-One check per chat every 2 minutes. The bot stores no messages, receipts or chat ids beyond a
-per-instance cooldown. It is a human surface over the same check, not a separate model or pipeline.
+If CoinGecko omits this pool's detail on that attempt, the bot says so and asks you to resend; a
+missing forecast is never turned into a PASS or a guessed snapshot. One check per chat every 2
+minutes. The bot stores no messages, receipts or chat ids beyond a per-instance cooldown. It is a
+human surface over the same check, not a separate model or pipeline.
 
 ## Verify it yourself in 30 seconds
 

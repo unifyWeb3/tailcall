@@ -126,6 +126,22 @@ describe("replies", () => {
     expect(formatSnapshot(undefined)).toEqual([]);
   });
 
+  it("a missing pool detail becomes a retry message, not gate jargon", () => {
+    const gap = {
+      ...result,
+      abstain_reason: "universe: pool detail missing or invalid (HTTP 429)",
+      rules: [
+        { ...result.rules[0]!, p_bps: null, decision: "abstain" },
+        { ...result.rules[1]!, p_bps: null, decision: "abstain" },
+      ],
+    };
+    const text = formatCheck(POOL, gap, "balanced");
+    expect(text).toContain("CoinGecko did not return this pool's detail on this attempt");
+    expect(text).toContain("Send the pool again in a minute.");
+    expect(text).not.toContain("universe");
+    expect(text).not.toContain("abstain");
+  });
+
   it("a security block is described in words, not as a code", () => {
     const blocked = { ...result, security: { ...CLEAN, blocks: ["SECURITY_DATA_MISSING" as const] } };
     const text = formatCheck(POOL, blocked, "balanced");

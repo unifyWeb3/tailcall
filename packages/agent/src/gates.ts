@@ -58,7 +58,10 @@ const ge = (a: string | null, min: string): boolean => {
 export function universeFailures(set: EvidenceSet, t0: number, source: GateInput["source"]): string[] {
   const f: string[] = [];
   const pool = set.get("pool_detail");
-  if (!pool || !pool.valid) return ["pool detail missing or invalid"];
+  if (!pool || !pool.valid) {
+    const issue = pool?.issues[0];
+    return [`pool detail missing or invalid${issue ? ` (${issue})` : pool && pool.status !== 200 ? ` (HTTP ${pool.status})` : ""}`];
+  }
   const a = "/data/attributes";
   if (source === "other") f.push("pool did not come from new_pools or trending_pools");
   if (scalarAt(pool.json, `${a}/launchpad_details/completed`) === "false") f.push("bonding-curve pool (launchpad not completed)");
