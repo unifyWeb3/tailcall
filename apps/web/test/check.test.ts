@@ -171,14 +171,14 @@ describe("check a pool (synthetic)", () => {
 
   it("handler: GET only, validates the address, never caches", async () => {
     const h = makeHandler(rates);
-    const call = async (method: string, url: string) => {
+    const call = async (method: string, url: string, headers: Record<string, string> = {}) => {
       const out = { status: 0, headers: {} as Record<string, string>, body: "" };
       const res = {
         set statusCode(v: number) { out.status = v; },
         setHeader(k: string, v: string) { out.headers[k.toLowerCase()] = v; },
-        end(b: string) { out.body = b; },
+        end(b: string) { out.body = b ?? ""; },
       };
-      await h({ method, url, headers: {}, socket: { remoteAddress: "127.0.0.1" } } as never, res as never);
+      await h({ method, url, headers, socket: { remoteAddress: "127.0.0.1" } } as never, res as never);
       return out;
     };
     expect((await call("POST", "/api/check?pool=" + POOL)).status).toBe(405);
@@ -187,6 +187,11 @@ describe("check a pool (synthetic)", () => {
     expect(mcp.headers["content-type"]).toContain("text/html");
     expect(mcp.body).toContain("Tailcall MCP server");
     expect(mcp.body).toContain("tools/list");
+    const stream = await call("GET", "/api/check?mcp=1", { accept: "text/event-stream" });
+    expect(stream.status).toBe(405);
+    expect(stream.headers["allow"]).toBe("POST");
+    expect(stream.headers["content-type"]).toContain("application/json");
+    expect(stream.body).toContain("Use POST");
     const bad = await call("GET", "/api/check?pool=nope");
     expect(bad.status).toBe(400);
     expect(bad.headers["cache-control"]).toBe("no-store");

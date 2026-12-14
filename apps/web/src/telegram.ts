@@ -8,7 +8,7 @@
 // Data provided by CoinGecko (https://www.coingecko.com/en/api/). Forecasts, not advice.
 import { waitUntil } from "@vercel/functions";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { explain } from "./explain.js";
+import { explain, plainAbstain } from "./explain.js";
 import { guardrailReceipt, POLICIES, type CheckLike, type PolicyKey } from "./mcp.js";
 import type { RecordSummary } from "./record.js";
 import type { SecurityBlock } from "./security.js";
@@ -153,34 +153,53 @@ export function formatCheck(pool: string, body: CheckLike, policy: PolicyKey): s
   const why = explain(body, policy);
   const rules = receipt["rules"] as { rule: string; p_pct: number | null; clears_policy: boolean }[];
   const threshold = POLICIES[policy].threshold_pct;
-  // A missing CoinGecko pool detail is a transient data gap, not a judgment on the pool. Say what
-  // happened and what to do, instead of repeating the pipeline's internal gate name.
-  const dataGap = (body.abstain_reason ?? "").includes("pool detail missing or invalid");
-  const reason = dataGap
-    ? "CoinGecko did not return this pool's detail on this attempt, so no forecast was made. Send the pool again in a minute."
-    : why.reasons[0]?.text ?? why.cleared[0] ?? why.headline;
+  // A missing CoinGecko pool detail or a failed evidence check is a transient data gap, not a
+  // judgment on the pool. Say what happened and what to do, instead of repeating a gate name.
+  const abstain = body.abstain_reason ?? "";
+  const plain = plainAbstain(abstain);
+  const retry =
+    abstain.includes("pool detail missing or invalid") ||
+    abstain.includes("passed verification") ||
+    abstain.includes("analyst returned no valid answer");
+  const reason =
+    plain !== null && retry
+      ? `${plain.charAt(0).toUpperCase()}${plain.slice(1)}, so no forecast was made. Send the pool again in a couple of minutes.`
+      : why.reasons[0]?.text ?? why.cleared[0] ?? why.headline;
   const snapshot = formatSnapshot(body.features);
-  return [
-    `Verdict: ${receipt["decision"] as string}`,
-    `Pool: ${pool}`,
-    `Policy: ${POLICIES[policy].name}. Both rules must clear ${threshold}%.`,
-    "",
-    ...snapshot,
-    ...(snapshot.length > 0 ? [""] : []),
-    ...rules.map((r) =>
-      r.p_pct === null
-        ? `${r.rule}: no forecast`
-        : `${r.rule}: ${r.p_pct.toFixed(1)}% (${r.clears_policy ? "clears" : "below"} ${threshold}%)`,
-    ),
-    "",
-    `Why: ${reason}`,
-    `Security: ${body.security.blocks.length ? `blocked because ${body.security.blocks.map((b) => SECURITY_TEXT[b]).join("; ")}` : "all four checks cleared"}.`,
-    `Receipt: ${short(receipt["receiptSha256"] as string, 10, 6)}`,
-    "",
-    "Verify: https://tailcall.vercel.app/verify",
-    "Record: https://tailcall.vercel.app/#record",
-    "Forecasts, not advice. Data by CoinGecko.",
-  ].join("\n");
+  const honeypotClear = body.security.is_honeypot === "no" || body.security.is_honeypot === "false";
+  const security = body.security.blocks.length
+    ? `blocked because ${body.security.blocks.map((b) => SECURITY_TEXT[b]).join("; ")}`
+    : honeypotClear
+      ? "all four checks cleared"
+      : "no block; CoinGecko's honeypot flag is unknown";
+  // The chat can carry the receipt itself, so the verify link recomputes that exact result instead
+  // of asking the reader to find it again. Build the whole message, because Telegram's limit is on
+  // the message, and fall back to the plain verifier if the receipt would push it over.
+  const verifyUrl = `https://tailcall.vercel.app/verify?receipt=${Buffer.from(JSON.stringify(receipt), "utf8").toString("base64url")}`;
+  const message = (verifyLink: string): string =>
+    [
+      `Verdict: ${receipt["decision"] as string}`,
+      `Pool: ${pool}`,
+      `Policy: ${POLICIES[policy].name}. Both rules must clear ${threshold}%.`,
+      "",
+      ...snapshot,
+      ...(snapshot.length > 0 ? [""] : []),
+      ...rules.map((r) =>
+        r.p_pct === null
+          ? `${r.rule}: no forecast`
+          : `${r.rule}: ${r.p_pct.toFixed(1)}% (${r.clears_policy ? "clears" : "below"} ${threshold}%)`,
+      ),
+      "",
+      `Why: ${reason}`,
+      `Security: ${security}.`,
+      `Receipt: ${short(receipt["receiptSha256"] as string, 10, 6)}`,
+      "",
+      `Verify: ${verifyLink}`,
+      "Record: https://tailcall.vercel.app/#record",
+      "Forecasts, not advice. Data by CoinGecko.",
+    ].join("\n");
+  const full = message(verifyUrl);
+  return full.length <= 4000 ? full : message("https://tailcall.vercel.app/verify");
 }
 
 /** The chat reply for /record, from the same live summary the MCP tool returns. */
@@ -260,6 +279,7 @@ export async function handleUpdate(
       return;
     }
     const now = Date.now();
+    for (const [id, at] of lastCheck) if (now - at >= COOLDOWN_MS) lastCheck.delete(id);
     const last = lastCheck.get(String(chatId)) ?? 0;
     if (now - last < COOLDOWN_MS) {
       await send(chatId, "One check per chat every 2 minutes. The sealed record is at https://tailcall.vercel.app/#record.");

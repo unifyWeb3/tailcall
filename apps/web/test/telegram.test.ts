@@ -108,8 +108,19 @@ describe("replies", () => {
     expect(text).toContain("LP_HOLD_1H: 54.9% (below 60%)");
     expect(text).toContain("NO_CRASH_1H: 62.4% (clears 60%)");
     expect(text).toContain("Why: LP_HOLD_1H is 54.9%, below the Balanced limit of 60%");
-    expect(text).toContain("Verify: https://tailcall.vercel.app/verify");
+    expect(text).toContain("Security: no block; CoinGecko's honeypot flag is unknown.");
+    expect(text).toMatch(/Verify: https:\/\/tailcall\.vercel\.app\/verify\?receipt=[A-Za-z0-9_-]+/);
     expect(text).toContain("Data by CoinGecko");
+  });
+
+  it("the verify link carries the receipt itself, not just a short hash", () => {
+    const text = formatCheck(POOL, result, "balanced");
+    const token = /Verify: https:\/\/tailcall\.vercel\.app\/verify\?receipt=([A-Za-z0-9_-]+)/.exec(text)?.[1];
+    expect(token).toBeDefined();
+    const receipt = JSON.parse(Buffer.from(token!, "base64url").toString("utf8")) as { pool: string; decision: string };
+    expect(receipt.pool).toBe(POOL);
+    expect(receipt.decision).toBe("BLOCK");
+    expect(text.length).toBeLessThan(4096);
   });
 
   it("a check starts with a market snapshot from the same CoinGecko fields", () => {
@@ -137,9 +148,29 @@ describe("replies", () => {
     };
     const text = formatCheck(POOL, gap, "balanced");
     expect(text).toContain("CoinGecko did not return this pool's detail on this attempt");
-    expect(text).toContain("Send the pool again in a minute.");
+    expect(text).toContain("Send the pool again in a couple of minutes.");
     expect(text).not.toContain("universe");
     expect(text).not.toContain("abstain");
+  });
+
+  it("a failed evidence check is a retry message, not a grounding label", () => {
+    const grounded = {
+      ...result,
+      abstain_reason: "grounding: fewer than 1 of 1 analyst runs passed verification, after one retry",
+      rules: [
+        { ...result.rules[0]!, p_bps: null, decision: "abstain" },
+        { ...result.rules[1]!, p_bps: null, decision: "abstain" },
+      ],
+    };
+    const text = formatCheck(POOL, grounded, "balanced");
+    expect(text).toContain("The analyst's answer did not pass the evidence check on this attempt");
+    expect(text).toContain("Send the pool again in a couple of minutes.");
+    expect(text).not.toContain("grounding");
+  });
+
+  it("all four checks are called cleared only when the honeypot flag is a clear no", () => {
+    const known = { ...result, security: { ...CLEAN, is_honeypot: "no", blocks: [] } };
+    expect(formatCheck(POOL, known, "balanced")).toContain("Security: all four checks cleared.");
   });
 
   it("a security block is described in words, not as a code", () => {

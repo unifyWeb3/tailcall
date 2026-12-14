@@ -6,7 +6,7 @@
 
 [![MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 ![tests](https://img.shields.io/badge/tests-passing-2FA46A)
-![network](https://img.shields.io/badge/network-Solana%20devnet-9945FF)
+![record](https://img.shields.io/badge/sealed%20record-Solana%20devnet-9945FF)
 ![data](https://img.shields.io/badge/data-CoinGecko%20on--chain%20API-8DC63F)
 [![live](https://img.shields.io/badge/live-tailcall.vercel.app-111111)](https://tailcall.vercel.app)
 
@@ -54,7 +54,11 @@ independent project, not affiliated with or endorsed by CoinGecko.
 | Use it from a chat | Message [@tailcall_check_bot](https://t.me/tailcall_check_bot) with a pool address, or `/help` |
 | Run the tests | `SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci` |
 | Call it from an agent | MCP at `https://tailcall.vercel.app/mcp` ([how](#use-it-from-an-agent)), or [`llms.txt`](apps/web/public/llms.txt) |
+| Ask for a Jupiter quote | Call `check_trade_price` with `jupiter: true` over MCP, or `GET /api/check?price=1&token=<mint>&jupiter=1`; it derives the USD price from a keyless Jupiter Swap V2 USDC route, then runs the same CoinGecko price check and returns a verifiable receipt. No wallet, no taker, no transaction |
 | Watch the 3-minute story | [Demo video](#demo-video) |
+
+Tailcall was built from 4 December 2026 for this hackathon, after the 1 December cut-off; nothing in
+this repository predates it.
 
 A three-minute path: check a pool and flip the risk policy; copy the receipt and verify it; open
 the sealed record and the program on the explorer; read the shadow record and the calibration
@@ -298,11 +302,11 @@ No key and no funds are needed for the first two.
 
 ## Results
 
-State on 2026-12-14, 03:54 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative, and the MCP tool `get_record` returns the same numbers read from devnet.
+State on 2026-12-14, 07:54 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative, and the MCP tool `get_record` returns the same numbers read from devnet.
 
 | Record | Calls | What it shows |
 | --- | --- | --- |
-| **Production (sealed)** | **52 sealed, 47 revealed, 30 resolved** | Mean Brier 0.207 and BSS +0.21 against the base rate on the 30 resolved calls; 13 unresolvable (CoinGecko data gaps), 9 pending. Thirty calls is still a small sample: above the base rate, not evidence of an edge. Every one stays listed, hit or miss |
+| **Production (sealed)** | **54 sealed, 54 revealed, 31 resolved** | Mean Brier 0.201 and BSS +0.21 against the base rate on the 31 resolved calls; 13 unresolvable (CoinGecko data gaps), 10 pending. Thirty-one calls is still a small sample: above the base rate, not evidence of an edge. Every one stays listed, hit or miss |
 | Rehearsal agent (demo key, devnet) | 6 sealed, 5 resolved | The full commit → reveal → resolve path works on chain. Mean Brier 0.388; not part of the record |
 | Shadow mode (no chain writes) | 135, from 2026-12-06 to 2026-12-07 | The raw agent was overconfident and scored below the base rate |
 
@@ -431,7 +435,7 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
 git clone https://github.com/unifyWeb3/tailcall && cd tailcall
 pnpm install
 cp .env.example .env          # placeholders only; .env is git-ignored
-SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, 289 tests; no network
+SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci   # secret scan, no-any check, typecheck, tests; no network
 git fetch origin tick-state && git worktree add ../tailcall-state origin/tick-state
 pnpm verify --ledger ../tailcall-state/ledger --strict   # every sealed call against devnet; no key, no funds
 ```

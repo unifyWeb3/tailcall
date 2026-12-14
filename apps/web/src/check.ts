@@ -508,6 +508,17 @@ function mcpPage(res: ServerResponse): void {
 /** POST /mcp (rewritten to /api/check?mcp=1): Streamable HTTP, JSON responses, no sessions. */
 async function mcpRoute(req: IncomingMessage, res: ServerResponse, baseRates: BaseRates): Promise<void> {
   if (req.method === "GET" || req.method === "HEAD") {
+    // A browser GET gets the usage page. A client asking for the optional GET event stream is
+    // refused explicitly: this server is POST-only, and returning HTML with 200 would look like an
+    // empty stream instead of a clear "not supported".
+    if (String(req.headers.accept ?? "").includes("text/event-stream")) {
+      res.statusCode = 405;
+      res.setHeader("allow", "POST");
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.setHeader("cache-control", "no-store");
+      res.end(req.method === "HEAD" ? undefined : JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "This server does not offer a GET event stream. Use POST." } }));
+      return;
+    }
     if (req.method === "HEAD") {
       res.statusCode = 200;
       res.setHeader("content-type", "text/html; charset=utf-8");

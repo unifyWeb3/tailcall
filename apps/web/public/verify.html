@@ -313,7 +313,20 @@
       verifyBtn.disabled = true;
       setVerdict("bad", "WebCrypto unavailable", "Open this page over HTTPS (or localhost); SHA-256 needs a secure context.");
     } else {
-      void loadExample(false);
+      const encoded = new URLSearchParams(location.search).get("receipt");
+      if (encoded) {
+        try {
+          const b64 = encoded.replace(/-/g, "+").replace(/_/g, "/");
+          const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+          const binary = atob(padded);
+          const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+          void run(new TextDecoder().decode(bytes));
+        } catch {
+          setVerdict("bad", "Could not read the link", "The receipt in this link is not valid base64. Paste it instead.");
+        }
+      } else {
+        void loadExample(false);
+      }
     }
   </script>
 </body>

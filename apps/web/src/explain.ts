@@ -35,6 +35,21 @@ const TOKEN_INFO = "CoinGecko /onchain/networks/solana/tokens/{address}/info";
 const FORECAST = "Tailcall forecast: the analyst's raw p, checked by the verifier, pulled toward the base rate B1";
 const pct = (bps: number): string => `${(bps / 100).toFixed(1)}%`;
 
+/** The pipeline's gate names are for the receipt and logs, not for a reader. */
+export function plainAbstain(reason: string | null | undefined): string | null {
+  if (!reason) return null;
+  const r = reason.toLowerCase();
+  if (r.includes("pool detail missing or invalid")) return "CoinGecko did not return this pool's detail on this attempt";
+  if (r.includes("passed verification")) return "the analyst's answer did not pass the evidence check on this attempt";
+  if (r.includes("analyst returned no valid answer")) return "the model did not return a usable answer";
+  if (r.startsWith("llm:")) return "no model was available";
+  if (r.startsWith("credits:")) return "the monthly data budget was too low";
+  if (r.startsWith("dedupe:")) return "both rules already have an open call for this pool";
+  if (r.includes("a pasted pool is never sealed")) return "a pasted pool is not sealed to the public record";
+  if (r.startsWith("completeness:")) return "the pool's evidence was incomplete";
+  return null;
+}
+
 function securityReason(code: SecurityBlock, s: Security): Reason {
   switch (code) {
     case "MINT_AUTHORITY_ACTIVE":
@@ -56,7 +71,8 @@ export function explain(r: { rules: readonly ExplainRule[]; security: Security; 
   const cleared: string[] = [];
   for (const x of r.rules) {
     if (x.p_bps === null) {
-      reasons.push({ code: "NO_FORECAST", kind: "forecast", text: `${x.rule} has no forecast${r.abstain_reason ? ` (${r.abstain_reason})` : ""}, and a missing forecast never passes.`, source: FORECAST });
+      const plain = plainAbstain(r.abstain_reason);
+      reasons.push({ code: "NO_FORECAST", kind: "forecast", text: `${x.rule} has no forecast${plain ? ` because ${plain}` : ""}, and a missing forecast never passes.`, source: FORECAST });
       continue;
     }
     if (x.p_bps / 100 < p.threshold_pct) {
@@ -66,12 +82,12 @@ export function explain(r: { rules: readonly ExplainRule[]; security: Security; 
       cleared.push(`${x.rule} ${pct(x.p_bps)} clears the ${p.name} limit of ${p.threshold_pct}%`);
     }
     if (x.decision !== "call") {
-      reasons.push({ code: "GATE_BLOCKED", kind: "gate", text: `${x.rule} was held back by its gates${x.failures.length ? `: ${x.failures.join(", ")}` : ` (${x.decision})`}.`, source: "Tailcall verifier and skeptic gates" });
+      reasons.push({ code: "GATE_BLOCKED", kind: "gate", text: `${x.rule} was held back by the checks before sealing${x.failures.length ? `: ${x.failures.join(", ")}` : ` (${x.decision})`}.`, source: "Tailcall verifier and skeptic gates" });
     }
   }
   for (const b of r.security.blocks) reasons.push(securityReason(b, r.security));
   if (r.security.blocks.length === 0) {
-    cleared.push(`token security is clear: mint authority ${r.security.mint_authority}, freeze authority ${r.security.freeze_authority}, honeypot flag ${r.security.is_honeypot}, top 10 holders ${Number(r.security.top10_holders_pct).toFixed(1)}% (limit ${TOP10_BLOCK_PCT}%)`);
+    cleared.push(`no token security block: mint authority ${r.security.mint_authority}, freeze authority ${r.security.freeze_authority}, honeypot flag ${r.security.is_honeypot}, top 10 holders ${Number(r.security.top10_holders_pct).toFixed(1)}% (limit ${TOP10_BLOCK_PCT}%)`);
   }
   const decision = reasons.length === 0 ? "PASS" : "BLOCK";
   return {

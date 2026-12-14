@@ -524,7 +524,7 @@ function renderActions(r) {
     return `${x.rule} is blocked by gates`;
   }), ...securityReasons].join("; ");
   const text = ev.pass
-    ? `<strong>Policy pass at ${ev.policy.label}.</strong> Both returned probabilities clear ${ev.policy.minPct.toFixed(1)}%, passed their gates, and the token security checks are clear.`
+    ? `<strong>Policy pass at ${ev.policy.label}.</strong> Both returned probabilities clear ${ev.policy.minPct.toFixed(1)}%, passed their gates, and the token has no security block.`
     : `<strong>Swap guardrail blocked.</strong> ${esc((reason || "This result has no actionable forecast").replace(/^./, (c) => c.toUpperCase()))}.`;
   const guard = ev.pass
     ? links
@@ -617,6 +617,19 @@ function resultCard(x, r) {
     ${x.failures.length ? `<ul class="fails">${x.failures.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>` : ""}</div>`;
 }
 
+function plainAbstain(reason) {
+  if (!reason) return "";
+  if (reason.includes("pool detail missing or invalid")) return "CoinGecko did not return this pool's detail on this attempt.";
+  if (reason.includes("passed verification")) return "The analyst's answer did not pass the evidence check on this attempt.";
+  if (reason.includes("analyst returned no valid answer")) return "The model did not return a usable answer on this attempt.";
+  if (reason.startsWith("llm:")) return "No model was available.";
+  if (reason.startsWith("credits:")) return "The monthly data budget was too low.";
+  if (reason.startsWith("dedupe:")) return "Both rules already have an open call for this pool.";
+  if (reason.includes("a pasted pool is never sealed")) return "A pasted pool is not sealed to the public record.";
+  if (reason.startsWith("completeness:")) return "The pool's evidence was incomplete.";
+  return "";
+}
+
 function renderCheck(r) {
   lastCheck = r;
   const sec = $("result"); sec.hidden = false;
@@ -625,7 +638,9 @@ function renderCheck(r) {
   const tok = r.token && (r.token.symbol || r.token.name) ? ` · ${esc(r.token.symbol || "")} ${r.token.name ? `(${esc(r.token.name)})` : ""}` : "";
   $("result-title").innerHTML = `<code>${short(r.pool)}</code>${tok}`;
   const statusText = { call: "The agent would make this call.", no_call: "The agent formed a view but its own gates would not seal it.", evidence_only: "Evidence only: no grounded forecast.", abstain: "The agent abstained." }[r.status] || r.status;
-  $("result-status").innerHTML = `${esc(statusText)}${r.abstain_reason ? ` <span class="muted">(${esc(r.abstain_reason)})</span>` : ""} · ${esc(r.dex || "")} · ${esc(r.generated_at.slice(11, 19))} UTC${r.model ? ` · model ${esc(r.model)}` : ""}`;
+  const plain = plainAbstain(r.abstain_reason);
+  const model = r.model ? String(r.model).split("#")[0] : "";
+  $("result-status").innerHTML = `${esc(statusText)}${plain ? ` <span class="muted">(${esc(plain)})</span>` : ""} · ${esc(r.dex || "")} · ${esc(r.generated_at.slice(11, 19))} UTC${model ? ` · model ${esc(model)}` : ""}`;
   $("result-rules").innerHTML = r.rules.map((x) => resultCard(x, r)).join("");
   renderPolicy(r);
   renderActions(r);
@@ -637,18 +652,37 @@ function renderCheck(r) {
   sec.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
 }
 
+function retryableEvidence(r) {
+  const a = r.abstain_reason || "";
+  return r.status === "evidence_only"
+    && (a.includes("passed verification") || a.includes("analyst returned no valid answer") || a.includes("more than one model"));
+}
+
 async function runCheck(pool) {
   const btn = $("check-btn");
   if (!POOL_RE.test(pool)) { showCheckError("That is not a Solana pool address."); return; }
   btn.disabled = true; btn.textContent = "Checking · 0s";
   $("result").hidden = true;
-  const started = Date.now();
-  const tick = setInterval(() => { btn.textContent = `Checking · ${Math.round((Date.now() - started) / 1000)}s`; }, 1000);
+  let phase = "Checking";
+  let phaseStarted = Date.now();
+  const tick = setInterval(() => { btn.textContent = `${phase} · ${Math.round((Date.now() - phaseStarted) / 1000)}s`; }, 1000);
   try {
-    const res = await fetch(`api/check?pool=${encodeURIComponent(pool)}`, { cache: "no-store" });
-    const body = await res.json().catch(() => ({ ok: false, error: `The server answered ${res.status}.` }));
-    if (!body.ok) showCheckError(body.error || `The server answered ${res.status}.`);
-    else renderCheck(body);
+    // The evidence check is stochastic. If the first attempt comes up short, try the same pool
+    // once more instead of making a first-time visitor read a no-forecast result. A pasted check
+    // is never sealed, so this changes no record.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const res = await fetch(`api/check?pool=${encodeURIComponent(pool)}`, { cache: "no-store" });
+      const body = await res.json().catch(() => ({ ok: false, error: `The server answered ${res.status}.` }));
+      if (!body.ok) { showCheckError(body.error || `The server answered ${res.status}.`); return; }
+      if (attempt === 0 && retryableEvidence(body)) {
+        phase = "Retrying";
+        phaseStarted = Date.now();
+        btn.textContent = `${phase} · 0s`;
+        continue;
+      }
+      renderCheck(body);
+      return;
+    }
   } catch {
     showCheckError("The check could not reach the server.");
   } finally {

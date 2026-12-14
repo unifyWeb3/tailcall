@@ -19160,6 +19160,19 @@ function securityOf(features) {
 var TOKEN_INFO = "CoinGecko /onchain/networks/solana/tokens/{address}/info";
 var FORECAST = "Tailcall forecast: the analyst's raw p, checked by the verifier, pulled toward the base rate B1";
 var pct = (bps) => `${(bps / 100).toFixed(1)}%`;
+function plainAbstain(reason) {
+  if (!reason) return null;
+  const r = reason.toLowerCase();
+  if (r.includes("pool detail missing or invalid")) return "CoinGecko did not return this pool's detail on this attempt";
+  if (r.includes("passed verification")) return "the analyst's answer did not pass the evidence check on this attempt";
+  if (r.includes("analyst returned no valid answer")) return "the model did not return a usable answer";
+  if (r.startsWith("llm:")) return "no model was available";
+  if (r.startsWith("credits:")) return "the monthly data budget was too low";
+  if (r.startsWith("dedupe:")) return "both rules already have an open call for this pool";
+  if (r.includes("a pasted pool is never sealed")) return "a pasted pool is not sealed to the public record";
+  if (r.startsWith("completeness:")) return "the pool's evidence was incomplete";
+  return null;
+}
 function securityReason(code, s) {
   switch (code) {
     case "MINT_AUTHORITY_ACTIVE":
@@ -19180,7 +19193,8 @@ function explain(r, policy) {
   const cleared = [];
   for (const x of r.rules) {
     if (x.p_bps === null) {
-      reasons.push({ code: "NO_FORECAST", kind: "forecast", text: `${x.rule} has no forecast${r.abstain_reason ? ` (${r.abstain_reason})` : ""}, and a missing forecast never passes.`, source: FORECAST });
+      const plain = plainAbstain(r.abstain_reason);
+      reasons.push({ code: "NO_FORECAST", kind: "forecast", text: `${x.rule} has no forecast${plain ? ` because ${plain}` : ""}, and a missing forecast never passes.`, source: FORECAST });
       continue;
     }
     if (x.p_bps / 100 < p.threshold_pct) {
@@ -19190,12 +19204,12 @@ function explain(r, policy) {
       cleared.push(`${x.rule} ${pct(x.p_bps)} clears the ${p.name} limit of ${p.threshold_pct}%`);
     }
     if (x.decision !== "call") {
-      reasons.push({ code: "GATE_BLOCKED", kind: "gate", text: `${x.rule} was held back by its gates${x.failures.length ? `: ${x.failures.join(", ")}` : ` (${x.decision})`}.`, source: "Tailcall verifier and skeptic gates" });
+      reasons.push({ code: "GATE_BLOCKED", kind: "gate", text: `${x.rule} was held back by the checks before sealing${x.failures.length ? `: ${x.failures.join(", ")}` : ` (${x.decision})`}.`, source: "Tailcall verifier and skeptic gates" });
     }
   }
   for (const b of r.security.blocks) reasons.push(securityReason(b, r.security));
   if (r.security.blocks.length === 0) {
-    cleared.push(`token security is clear: mint authority ${r.security.mint_authority}, freeze authority ${r.security.freeze_authority}, honeypot flag ${r.security.is_honeypot}, top 10 holders ${Number(r.security.top10_holders_pct).toFixed(1)}% (limit ${TOP10_BLOCK_PCT2}%)`);
+    cleared.push(`no token security block: mint authority ${r.security.mint_authority}, freeze authority ${r.security.freeze_authority}, honeypot flag ${r.security.is_honeypot}, top 10 holders ${Number(r.security.top10_holders_pct).toFixed(1)}% (limit ${TOP10_BLOCK_PCT2}%)`);
   }
   const decision = reasons.length === 0 ? "PASS" : "BLOCK";
   return {
@@ -19542,10 +19556,15 @@ function formatCheck(pool, body, policy) {
   const why = explain(body, policy);
   const rules = receipt["rules"];
   const threshold = POLICIES[policy].threshold_pct;
-  const dataGap = (body.abstain_reason ?? "").includes("pool detail missing or invalid");
-  const reason = dataGap ? "CoinGecko did not return this pool's detail on this attempt, so no forecast was made. Send the pool again in a minute." : why.reasons[0]?.text ?? why.cleared[0] ?? why.headline;
+  const abstain = body.abstain_reason ?? "";
+  const plain = plainAbstain(abstain);
+  const retry = abstain.includes("pool detail missing or invalid") || abstain.includes("passed verification") || abstain.includes("analyst returned no valid answer");
+  const reason = plain !== null && retry ? `${plain.charAt(0).toUpperCase()}${plain.slice(1)}, so no forecast was made. Send the pool again in a couple of minutes.` : why.reasons[0]?.text ?? why.cleared[0] ?? why.headline;
   const snapshot = formatSnapshot(body.features);
-  return [
+  const honeypotClear = body.security.is_honeypot === "no" || body.security.is_honeypot === "false";
+  const security = body.security.blocks.length ? `blocked because ${body.security.blocks.map((b) => SECURITY_TEXT[b]).join("; ")}` : honeypotClear ? "all four checks cleared" : "no block; CoinGecko's honeypot flag is unknown";
+  const verifyUrl = `https://tailcall.vercel.app/verify?receipt=${Buffer.from(JSON.stringify(receipt), "utf8").toString("base64url")}`;
+  const message = (verifyLink) => [
     `Verdict: ${receipt["decision"]}`,
     `Pool: ${pool}`,
     `Policy: ${POLICIES[policy].name}. Both rules must clear ${threshold}%.`,
@@ -19557,13 +19576,15 @@ function formatCheck(pool, body, policy) {
     ),
     "",
     `Why: ${reason}`,
-    `Security: ${body.security.blocks.length ? `blocked because ${body.security.blocks.map((b) => SECURITY_TEXT[b]).join("; ")}` : "all four checks cleared"}.`,
+    `Security: ${security}.`,
     `Receipt: ${short(receipt["receiptSha256"], 10, 6)}`,
     "",
-    "Verify: https://tailcall.vercel.app/verify",
+    `Verify: ${verifyLink}`,
     "Record: https://tailcall.vercel.app/#record",
     "Forecasts, not advice. Data by CoinGecko."
   ].join("\n");
+  const full = message(verifyUrl);
+  return full.length <= 4e3 ? full : message("https://tailcall.vercel.app/verify");
 }
 function formatRecord(summary) {
   const rules = Object.entries(summary.byRule).map(
@@ -19629,6 +19650,7 @@ async function handleUpdate(update, deps, send2) {
       return;
     }
     const now = Date.now();
+    for (const [id, at] of lastCheck) if (now - at >= COOLDOWN_MS) lastCheck.delete(id);
     const last = lastCheck.get(String(chatId)) ?? 0;
     if (now - last < COOLDOWN_MS) {
       await send2(chatId, "One check per chat every 2 minutes. The sealed record is at https://tailcall.vercel.app/#record.");
@@ -43658,6 +43680,14 @@ function mcpPage(res) {
 }
 async function mcpRoute(req, res, baseRates) {
   if (req.method === "GET" || req.method === "HEAD") {
+    if (String(req.headers.accept ?? "").includes("text/event-stream")) {
+      res.statusCode = 405;
+      res.setHeader("allow", "POST");
+      res.setHeader("content-type", "application/json; charset=utf-8");
+      res.setHeader("cache-control", "no-store");
+      res.end(req.method === "HEAD" ? void 0 : JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32e3, message: "This server does not offer a GET event stream. Use POST." } }));
+      return;
+    }
     if (req.method === "HEAD") {
       res.statusCode = 200;
       res.setHeader("content-type", "text/html; charset=utf-8");
