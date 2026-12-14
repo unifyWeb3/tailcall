@@ -71,5 +71,11 @@ describe("results.json (M5)", () => {
     const bad = computeResults({ ...base, as_of: 10_000_000, calls: many((y) => (y ? 500 : 9500)), calls_committed: 41, ledger_records: 40 }) as { claims: Record<string, { status: string }> };
     expect(bad.claims["C1"]?.status).toBe("falsified");
     expect(bad.claims["C4"]?.status).toBe("falsified");
+    // A call committed but not yet revealed has no record by design: C4 still holds.
+    const sealedLate = call(41, 5000, false, { status: "Committed", revealed_ts: 0, final_ts: 0, outcome: null, committed_ts: 9_999_000, t0: 9_999_100, horizon_ts: 10_002_700 });
+    const open_ = computeResults({ ...base, as_of: 10_000_000, calls: [...many((y) => (y ? 9500 : 500)), sealedLate], calls_committed: 41, ledger_records: 40 }) as { claims: Record<string, { status: string; counts_match?: boolean }> };
+    expect(open_.claims["C4"]).toMatchObject({ status: "supported", counts_match: true });
+    const missing = computeResults({ ...base, as_of: 10_000_000, calls: many((y) => (y ? 9500 : 500)), calls_committed: 40, ledger_records: 39 }) as { claims: Record<string, { status: string }> };
+    expect(missing.claims["C4"]?.status).toBe("falsified");
   });
 });

@@ -244,7 +244,9 @@ export function computeResults(input: ResultsInput): Record<string, unknown> {
   };
   const sealed = views.length;
   const accounted = views.every((v) => v.cat !== "pending" || v.c.horizon_ts + RESOLVE_GRACE_SECS_SCORING > EVALUATION_CUTOFF_TS || !final);
-  const countsMatch = input.calls_committed === input.calls.length && input.calls.length === input.ledger_records;
+  // Records are written at reveal, so a call still sealed (Committed) has none yet by design.
+  const revealedAccounts = input.calls.filter((c) => c.status !== "Committed").length;
+  const countsMatch = input.calls_committed === input.calls.length && revealedAccounts === input.ledger_records;
   const g = input.grounding;
   const chaosCells = input.chaos ? Object.values(input.chaos.cells) : [];
   const chaosTrials = chaosCells.reduce((a, [, t]) => a + t, 0);
