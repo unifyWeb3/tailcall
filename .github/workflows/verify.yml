@@ -1,0 +1,46 @@
+name: verify
+# Checks the public record against Solana devnet: every ledger call against its on-chain account and
+# results.json recomputed from chain state. Read-only, no secrets. Every action is pinned to a
+# full-length commit SHA; the tag it was resolved from is in the comment.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: checkout code (main)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
+        with:
+          ref: main
+          persist-credentials: false
+      - name: checkout state (tick-state)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4 (v4.4.0)
+        with:
+          ref: tick-state
+          path: state
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4 (v4.3.0)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4 (v4.4.0)
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The public devnet RPC sometimes answers 429: try up to 3 times, 30 s apart; fail only if all 3 fail.
+      - name: verify the record against chain
+        run: |
+          for attempt in 1 2 3; do
+            if pnpm verify --ledger state/ledger --strict; then exit 0; fi
+            echo "verify attempt $attempt failed"
+            if [ "$attempt" -lt 3 ]; then sleep 30; fi
+          done
+          exit 1

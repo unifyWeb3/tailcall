@@ -6,6 +6,7 @@
 
 [![MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 ![tests](https://img.shields.io/badge/tests-passing-2FA46A)
+[![verify](https://github.com/unifyWeb3/tailcall/actions/workflows/verify.yml/badge.svg)](https://github.com/unifyWeb3/tailcall/actions/workflows/verify.yml)
 ![record](https://img.shields.io/badge/sealed%20record-Solana%20devnet-9945FF)
 ![data](https://img.shields.io/badge/data-CoinGecko%20on--chain%20API-8DC63F)
 [![live](https://img.shields.io/badge/live-tailcall.vercel.app-111111)](https://tailcall.vercel.app)
