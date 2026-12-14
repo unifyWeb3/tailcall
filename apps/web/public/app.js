@@ -637,7 +637,9 @@ function renderCheck(r) {
   $("result-features").hidden = false;
   const tok = r.token && (r.token.symbol || r.token.name) ? ` · ${esc(r.token.symbol || "")} ${r.token.name ? `(${esc(r.token.name)})` : ""}` : "";
   $("result-title").innerHTML = `<code>${short(r.pool)}</code>${tok}`;
-  const statusText = { call: "The agent would make this call.", no_call: "The agent formed a view but its own gates would not seal it.", evidence_only: "Evidence only: no grounded forecast.", abstain: "The agent abstained." }[r.status] || r.status;
+  const sealed = r.rules.filter((x) => x.decision === "call").length;
+  const callText = sealed === r.rules.length ? "The agent would make this call." : `The agent would seal ${sealed} of ${r.rules.length} calls.`;
+  const statusText = { call: callText, no_call: "The agent formed a view but its own gates would not seal it.", evidence_only: "Evidence only: no grounded forecast.", abstain: "The agent abstained." }[r.status] || r.status;
   const plain = plainAbstain(r.abstain_reason);
   const model = r.model ? String(r.model).split("#")[0] : "";
   $("result-status").innerHTML = `${esc(statusText)}${plain ? ` <span class="muted">(${esc(plain)})</span>` : ""} · ${esc(r.dex || "")} · ${esc(r.generated_at.slice(11, 19))} UTC${model ? ` · model ${esc(model)}` : ""}`;

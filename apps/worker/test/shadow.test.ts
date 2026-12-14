@@ -279,7 +279,8 @@ describe("shadow runner (synthetic)", () => {
     // No Coingecko-sourced value: market numbers, token text, event amounts, candle prices.
     const p = world.pool;
     const values = [p.name, p.symbol, p.reserveUsd, p.quoteLiquidityUsd, String(p.priceUsd), p.priceChangeH1, p.volumeH1, String(p.gtScore), p.top10Pct, String(p.holdersCount), "123.45", "987.65", "0.00042", "0.0001", "48.3k"];
-    for (const v of values) expect(out, v).not.toContain(v);
+    const outNoTime = out.replace(/"time":\d+/g, '"time":0');
+    for (const v of values) expect(outNoTime, v).not.toContain(v);
     // Only allowlisted keys: ids, statuses, counts and timings.
     const allowed = new Set(["level", "time", "pid", "hostname", "app", "msg", "endpoint", "status", "fetchId", "attempts", "attempt", "credits", "kind", "retryAfterMs", "err", "sig", "calls", "llmCalls", "failedRuns",
       "tick", "purged", "files", "cards", "llm", "resolve", "resolved", "unresolvable", "retried", "listed", "prefiltered", "analysed", "creditsThisTick", "errors",
