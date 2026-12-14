@@ -1,5 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "cleanUrls": true,
   "installCommand": "echo 'prebuilt: no install'",
   "buildCommand": "echo 'prebuilt: apps/web/api/check.mjs is built by pnpm web:build'",
   "outputDirectory": "public",

@@ -31,7 +31,7 @@ are the same thing over plain HTTP.
 4. A BLOCK means your policy says do not proceed. A PASS is a probability that can be wrong, not a
    guarantee: the sealed record shows how often the agent has been right.
 5. Keep the receipt. Paste the guardrail JSON from the page ("Copy guardrail JSON") into
-   https://tailcall.vercel.app/verify.html; the page recomputes each calibrated p from raw p, B1 and
+   https://tailcall.vercel.app/verify; the page recomputes each calibrated p from raw p, B1 and
    K, the PASS or BLOCK decision and the `receiptSha256` in the browser (no clone, no Node, no
    upload), and refuses with every reason it finds. The same code runs offline as
    `node scripts/verify-receipt.mjs <file>` in the repository.
@@ -65,5 +65,5 @@ Prices move, so run it right before you send.
 
 - Source and README: https://github.com/unifyWeb3/tailcall
 - Live app: https://tailcall.vercel.app
-- Verify a receipt in the browser: https://tailcall.vercel.app/verify.html
+- Verify a receipt in the browser: https://tailcall.vercel.app/verify
 - Demo video (2:48): https://www.youtube.com/watch?v=VX0W-hwmsb8
