@@ -19,13 +19,13 @@
   "canonical_call_bytes": "01023779d7346d75e35296773d81fab56f64aadcff108e53d2fee4d0c3981cb7064ed0591f6b00000000e0671f6b000000002021881300000ca67e453838b67213f77eb1a1a408e4a0db95a04cdb74a6698736f992ddd9f0ff0105080c1d1f29000000",
   "salt": "ca37e3a5ac7ad76cc1f79fcb880e58f6f78d9a846eb9fee0b4abb5f782490edf",
   "committed_ts": 1797216517,
-  "status": "Revealed",
-  "outcome": null,
+  "status": "Resolved",
+  "outcome": true,
   "reason_code": null,
   "tx": {
     "commit": "2rjTaVTyZzUjBfowCqhBMPWvZG73Rm7k78GUGs8AiL7bb7W394BdpsJqNcbWCRT9cikFgv6YLzVBmog9eR9qbhW4",
     "reveal": "JWNsTrTtHtw4KrBLCmytymmrBkrAfq76PfHKky3J2tCRH7TS8rZuahzUGmiJM4V3kFHdmTBrSmNmBdNTubgcwB4",
-    "resolve": null,
+    "resolve": "2Tdfd1vkL2x6dgXxgYrMDbzWDvTMRLrNhZppnkVuG1yjZYyzmAJVsFUJc83wG5zE4PFfquewKeD5ii5nz1HKn2Q6",
     "unresolvable": null
   }
 }
