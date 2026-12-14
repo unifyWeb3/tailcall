@@ -3,8 +3,8 @@
   "generated_by": "pnpm results (packages/core/src/results.ts)",
   "program": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
   "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
-  "as_of": 1797227472,
-  "as_of_utc": "2026-12-14T05:51:12.000Z",
+  "as_of": 1797231245,
+  "as_of_utc": "2026-12-14T06:54:05.000Z",
   "cutoff": 1797249600,
   "final": false,
   "definitions": {
