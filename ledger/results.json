@@ -22,8 +22,8 @@
     }
   },
   "counts": {
-    "calls_committed": 69,
-    "call_accounts": 69,
+    "calls_committed": 73,
+    "call_accounts": 73,
     "ledger_records": 66,
     "sealed_as_of": 63
   },
@@ -106,10 +106,10 @@
       "status": "not evaluable"
     },
     "C4": {
-      "status": "falsified",
+      "status": "supported",
       "provisional": false,
       "sealed": 63,
-      "counts_match": false
+      "counts_match": true
     },
     "C5": {
       "status": "not evaluable",

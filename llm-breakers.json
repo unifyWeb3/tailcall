@@ -1,12 +1,12 @@
 {
   "v": 1,
-  "saved_at_ms": 1797263137145,
+  "saved_at_ms": 1797264379035,
   "breakers": [
     {
       "model": "minimaxai/minimax-m3.1-flash",
       "failures": 3,
       "state": "open",
-      "open_until_ms": 1797263711844
+      "open_until_ms": 1797264922657
     },
     {
       "model": "nvidia/nemotron-3.5-lightning-30b-a3b",
@@ -18,7 +18,7 @@
       "model": "moonshotai/kimi-k3.1-pro",
       "failures": 3,
       "state": "open",
-      "open_until_ms": 1797263567943
+      "open_until_ms": 1797264923361
     }
   ]
 }
