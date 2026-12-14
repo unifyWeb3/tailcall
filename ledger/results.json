@@ -3,8 +3,8 @@
   "generated_by": "pnpm results (packages/core/src/results.ts)",
   "program": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
   "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
-  "as_of": 1797217730,
-  "as_of_utc": "2026-12-14T03:08:50.000Z",
+  "as_of": 1797219734,
+  "as_of_utc": "2026-12-14T03:42:14.000Z",
   "cutoff": 1797249600,
   "final": false,
   "definitions": {
@@ -24,7 +24,7 @@
   "counts": {
     "calls_committed": 52,
     "call_accounts": 52,
-    "ledger_records": 46,
+    "ledger_records": 47,
     "sealed_as_of": 52
   },
   "rules": {
@@ -100,7 +100,7 @@
       "status": "not evaluable",
       "provisional": true,
       "sealed": 52,
-      "with_grounding_record": 46
+      "with_grounding_record": 47
     },
     "C3": {
       "status": "not evaluable"
@@ -721,7 +721,7 @@
       "category": "pending",
       "t0": 1797214860,
       "horizon_ts": 1797218460,
-      "p_bps": null,
+      "p_bps": 8536,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 8750,
