@@ -117,23 +117,23 @@ export function formatSnapshot(features: CheckLike["features"]): string[] {
   const holders = f.get("holders_count");
   const top10 = f.get("top10_holders_pct");
   const size: string[] = [];
-  if (liquidity !== undefined) size.push(`Liquidity ${usd(liquidity)}`);
-  if (holders !== undefined) size.push(`${holders.toLocaleString("en-US")} holders`);
-  if (top10 !== undefined) size.push(`top 10 hold ${top10.toFixed(1)}%`);
-  if (size.length > 0) lines.push(`${size.join(", ")}.`);
+  if (liquidity !== undefined) size.push(`Liquidity: ${usd(liquidity)}.`);
+  if (holders !== undefined) size.push(`Holders: ${holders.toLocaleString("en-US")}.`);
+  if (top10 !== undefined) size.push(`Top 10 hold ${top10.toFixed(1)}%.`);
+  if (size.length > 0) lines.push(size.join(" "));
 
   const buys = f.get("h1_buys");
   const sells = f.get("h1_sells");
   const volume1 = f.get("volume_h1_usd");
-  const flow: string[] = [];
-  if (buys !== undefined && sells !== undefined) {
-    flow.push(`${buys.toLocaleString("en-US")} buys vs ${sells.toLocaleString("en-US")} sells in the last hour`);
-  }
+  const trades = buys !== undefined && sells !== undefined ? `${buys.toLocaleString("en-US")} buys vs ${sells.toLocaleString("en-US")} sells in the last hour.` : null;
+  let pace: string | null = null;
   if (volume1 !== undefined && volume24 !== undefined && volume24 > 0) {
-    const pace = volume1 / (volume24 / 24);
-    if (Number.isFinite(pace) && pace >= 0.05) flow.push(`1h volume ${pace.toFixed(1)}x the 24h hourly average`);
+    const ratio = volume1 / (volume24 / 24);
+    if (Number.isFinite(ratio) && ratio >= 0.05) pace = `1h volume ${ratio.toFixed(1)}x the 24h hourly average.`;
   }
-  if (flow.length > 0) lines.push(`${flow.join(", ")}.`);
+  if (trades !== null && pace !== null) lines.push(`Flow: ${trades} ${pace}`);
+  else if (trades !== null) lines.push(`Flow: ${trades}`);
+  else if (pace !== null) lines.push(`Volume: ${pace}`);
   return lines;
 }
 

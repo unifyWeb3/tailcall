@@ -115,8 +115,8 @@ describe("replies", () => {
   it("a check starts with a market snapshot from the same CoinGecko fields", () => {
     const text = formatCheck(POOL, result, "balanced");
     expect(text).toContain("Market: $0.00001234, 1h +3.2%, 24h volume $312.4k.");
-    expect(text).toContain("Liquidity $84.2k, 1,204 holders, top 10 hold 18.3%.");
-    expect(text).toContain("132 buys vs 98 sells in the last hour, 1h volume 2.4x the 24h hourly average.");
+    expect(text).toContain("Liquidity: $84.2k. Holders: 1,204. Top 10 hold 18.3%.");
+    expect(text).toContain("Flow: 132 buys vs 98 sells in the last hour. 1h volume 2.4x the 24h hourly average.");
     expect(text).not.toContain("undefined");
   });
 

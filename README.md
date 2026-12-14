@@ -296,11 +296,11 @@ No key and no funds are needed for the first two.
 
 ## Results
 
-State on 2026-12-14, 03:29 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative, and the MCP tool `get_record` returns the same numbers read from devnet.
+State on 2026-12-14, 03:54 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative, and the MCP tool `get_record` returns the same numbers read from devnet.
 
 | Record | Calls | What it shows |
 | --- | --- | --- |
-| **Production (sealed)** | **52 sealed, 46 revealed, 30 resolved** | Mean Brier 0.207 and BSS +0.21 against the base rate on the 30 resolved calls; 13 unresolvable (CoinGecko data gaps), 9 pending. Thirty calls is still a small sample: above the base rate, not evidence of an edge. Every one stays listed, hit or miss |
+| **Production (sealed)** | **52 sealed, 47 revealed, 30 resolved** | Mean Brier 0.207 and BSS +0.21 against the base rate on the 30 resolved calls; 13 unresolvable (CoinGecko data gaps), 9 pending. Thirty calls is still a small sample: above the base rate, not evidence of an edge. Every one stays listed, hit or miss |
 | Rehearsal agent (demo key, devnet) | 6 sealed, 5 resolved | The full commit → reveal → resolve path works on chain. Mean Brier 0.388; not part of the record |
 | Shadow mode (no chain writes) | 135, from 2026-12-06 to 2026-12-07 | The raw agent was overconfident and scored below the base rate |
 
