@@ -126,6 +126,13 @@ describe("replies", () => {
     expect(formatSnapshot(undefined)).toEqual([]);
   });
 
+  it("a security block is described in words, not as a code", () => {
+    const blocked = { ...result, security: { ...CLEAN, blocks: ["SECURITY_DATA_MISSING" as const] } };
+    const text = formatCheck(POOL, blocked, "balanced");
+    expect(text).toContain("Security: blocked because the security data is missing.");
+    expect(text).not.toContain("SECURITY_DATA_MISSING");
+  });
+
   it("a rule with no forecast says no forecast, not below the threshold", () => {
     const noForecast = { ...result, rules: [{ ...result.rules[0]!, p_bps: null }, result.rules[1]!] };
     const text = formatCheck(POOL, noForecast, "balanced");

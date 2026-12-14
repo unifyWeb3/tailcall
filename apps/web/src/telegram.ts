@@ -11,6 +11,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { explain } from "./explain.js";
 import { guardrailReceipt, POLICIES, type CheckLike, type PolicyKey } from "./mcp.js";
 import type { RecordSummary } from "./record.js";
+import type { SecurityBlock } from "./security.js";
 
 export interface TelegramDeps {
   /** The same rate-limited check the page and MCP use. */
@@ -55,6 +56,14 @@ export function parseCommand(text: string): TelegramCommand {
   if (POOL_RE.test(trimmed)) return { kind: "check", pool: trimmed, policy: "balanced" };
   return { kind: "help" };
 }
+
+const SECURITY_TEXT: Record<SecurityBlock, string> = {
+  MINT_AUTHORITY_ACTIVE: "the mint authority is active",
+  FREEZE_AUTHORITY_ACTIVE: "the freeze authority is active",
+  HONEYPOT_FLAGGED: "CoinGecko flags a honeypot",
+  TOP10_HOLDERS_AT_LEAST_50_PCT: "the top 10 hold 50% or more",
+  SECURITY_DATA_MISSING: "the security data is missing",
+};
 
 const short = (text: string, head = 4, tail = 4): string => `${text.slice(0, head)}…${text.slice(-tail)}`;
 const signed = (n: number): string => `${n > 0 ? "+" : ""}${n.toFixed(2)}`;
@@ -159,7 +168,7 @@ export function formatCheck(pool: string, body: CheckLike, policy: PolicyKey): s
     ),
     "",
     `Why: ${reason}`,
-    `Security: ${body.security.blocks.length ? `blocked by ${body.security.blocks.join(", ")}` : "all four checks cleared"}.`,
+    `Security: ${body.security.blocks.length ? `blocked because ${body.security.blocks.map((b) => SECURITY_TEXT[b]).join("; ")}` : "all four checks cleared"}.`,
     `Receipt: ${short(receipt["receiptSha256"] as string, 10, 6)}`,
     "",
     "Verify: https://tailcall.vercel.app/verify",
