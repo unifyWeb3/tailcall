@@ -14,8 +14,8 @@
 
 Tailcall is for Solana DEX traders and trading agents who, before a buy, need to know whether a new
 pool's liquidity and price will hold for the next hour. It reads the pool through the **CoinGecko
-on-chain API**, returns two calibrated probabilities, and **seals every forecast on Solana before
-its hour begins**, so the track record can't be edited after the fact.
+on-chain API**, returns two calibrated probabilities, and **seals every forecast in its public
+record on Solana before its hour begins**, so the track record can't be edited after the fact.
 
 **[ Live app ↗ ](https://tailcall.vercel.app)** · **[ Demo video ↗ ](#demo-video)** · **[ Sealed record ↗ ](https://tailcall.vercel.app/#record)** · **[ Verify it yourself ↗ ](#verify-it-yourself-in-30-seconds)**
 
@@ -75,10 +75,11 @@ screenshotted. Tailcall answers two narrow questions about a Solana pool and kee
 
 What you can do with it:
 
-- **Check a pool.** Paste any Solana pool address. A server function reads the pool from CoinGecko,
+- **Check a pool.** Paste a Solana pool address. A server function reads the pool from CoinGecko,
   runs the agent and returns both probabilities. A deterministic verifier checks every number the
-  agent cites against the evidence, and three evidence cards name the CoinGecko endpoint and fetch
-  time behind each value.
+  agent cites against the evidence. Two evidence cards show the pool and token values with the
+  CoinGecko endpoint and fetch time behind them; a third shows the calibration from raw to sealed
+  p.
 - **Apply a risk policy.** Pick Conservative (75%), Balanced (60%) or Speculative (45%). Both rules
   must clear the threshold and pass their gates, and the token must clear four security checks
   read from CoinGecko's token info: the mint authority and the freeze authority are revoked,
@@ -102,7 +103,7 @@ What you can do with it:
   `pnpm verify:receipt` recomputes the gap, the blocks and the decision. If CoinGecko is down or has
   no price, you get an error or a BLOCK, never a pass.
 - **Ask why.** `Why this decision` under the verdict lists every reason it blocked, or every check
-  it cleared, each with the number, the limit and the CoinGecko endpoint behind it. Every result
+  it cleared, each with the number, the limit and where it came from. Every result
   also shows how far the pool's own price is from CoinGecko's token price.
 - **See the track record.** The page reads every sealed call straight from the Solana program in
   your browser, with wins, losses, pending and unresolvable calls, a raw-account inspector and
@@ -144,7 +145,7 @@ and what the agent does not claim.
   ──────────────────────        ─────────                      ─────────────
   new and trending pools  ──►   scout (30 min to 24 h old,
                                 liquidity and activity filters)
-  pool, token info,       ──►   features (32 per pool)
+  pool, token info,       ──►   features (40 per pool)
   candles, holders,             analyst (LLM) writes raw p
   trades, LP events             verifier checks every number
                                 skeptic can veto
@@ -219,7 +220,7 @@ curl -s https://tailcall.vercel.app/mcp -H 'content-type: application/json' \
 A browser `GET` on `/mcp` returns a short usage page; the protocol itself is JSON-RPC over `POST`,
 so use the curl above or an MCP client.
 
-A real session, trimmed (02:34 UTC):
+A real session, trimmed (2026-12-14, 02:34 UTC):
 
 ```console
 $ curl -s https://tailcall.vercel.app/mcp -H 'content-type: application/json' \
@@ -314,10 +315,12 @@ The worker seals calls in bursts as new pools are admitted, so the sealed and pe
 
 Shadow record, by rule:
 
-| Rule | Resolved (YES) | Brier, agent | Brier, base rate | BSS |
+| Rule | Resolved with B1 logged (YES) | Brier, agent | Brier, base rate | BSS |
 | --- | --- | --- | --- | --- |
-| `LP_HOLD_1H` | 56 (28) | 0.415 | 0.246 | **−0.68** |
-| `NO_CRASH_1H` | 36 (21) | 0.414 | 0.261 | **−0.59** |
+| `LP_HOLD_1H` | 52 (27) | 0.415 | 0.246 | **−0.68** |
+| `NO_CRASH_1H` | 35 (20) | 0.414 | 0.261 | **−0.59** |
+
+The full shadow record has 56 and 36 resolved calls; four `LP_HOLD_1H` and one `NO_CRASH_1H` resolved before D70 logged B1 (the running base rate), so this table scores the 52 and 35 that have it.
 
 ### Calibration
 
@@ -419,7 +422,7 @@ An Anchor program on devnet (`programs/tailcall/src/lib.rs`) holds Tailcall's re
 | `packages/chain/` | the devnet program client, sealing, the upgrade-authority check, `verify` and `results` |
 | `apps/worker/` | scout, shadow mode, the live sealing worker, resolver, `recheck` |
 | `apps/web/` | the check page and the receipt verifier (`public/`, including `verify.html` and `verify-core.js`) and its server function (`src/`, bundled to `api/check.mjs`) |
-| `ledger/` | key fingerprint, shadow record, sealed call records |
+| `ledger/` | on `main`, the key fingerprint and shadow record; the live worker commits the sealed-call ledger to `tick-state` |
 | `docs/` | decisions, claim ledger, hashing spec, terms, samples |
 | `.github/workflows/` | CI, and `tick.yml`, the sealing worker |
 
@@ -486,13 +489,15 @@ to the `tick-state` branch when it changes. Locally: `pnpm worker --once`.
 
 This section states what Tailcall stores, shows and publishes, so the Coingecko team can judge
 the grey areas quickly. Terms basis: docs/TERMS.md (API Terms of 5 Sept 2025 and the team's input
-of 2026-12-05). One Coingecko key, used only by this project's worker.
+of 2026-12-05). One Coingecko key, used only for this project and read only on the server (the
+GitHub Actions worker and the Vercel function).
 
 ### What we fetch
 
 Only Solana on-chain endpoints under `/onchain/networks/solana/` (pool lists, pool detail,
-token info, top holders, trades, OHLCV, liquidity events) and `/key` for our own credit usage. The
-client refuses any other endpoint before sending.
+token info, top holders, trades, OHLCV, liquidity events), the simple token-price endpoint
+(`/onchain/simple/networks/solana/token_price/{addresses}`), and `/key` for our own credit usage.
+The client refuses any other endpoint before sending.
 
 ### What we store, where, and for how long
 
@@ -527,9 +532,11 @@ is committed to git.
 | Where | What | Coingecko data |
 |---|---|---|
 | git (this repository) | code, docs, synthetic sample cards (`docs/samples/`, made-up numbers) | none |
-| `ledger/` (git) | our key fingerprint; our own shadow analyst outputs (`shadow-spread.json`: rule, times, the model, the raw p, the base rate B1 and the p after calibration, the runs' p, spread, outcome; no pool or token); later our sealed calls, resolution parameters (endpoint template, pool address, window) and outcomes | no payloads, no values, no hashes of them; outcomes are resolved from Coingecko data |
+| `ledger/` (git; `main` and `tick-state`) | on `main`: our key fingerprint and shadow analyst outputs (`shadow-spread.json`: rule, times, the model, the raw p, the base rate B1 and the p after calibration, the runs' p, spread, outcome; no pool or token); on `tick-state`: the live sealed calls, resolution parameters (endpoint template, pool address, window) and outcomes | no payloads, no values, no hashes of them; outcomes are resolved from Coingecko data |
 | Solana devnet | a commitment over our own call bytes; evidence-hash fields written as zeros (`PUBLISH_EVIDENCE_HASHES=false`) | none |
-| Paid API (M6) | our own call and outcome only: ids, rule, pool address, times, our p and gate bits after payment, commitment, status, outcome, attribution field and header | never a Coingecko field; never proxies a request to Coingecko (`packages/core/src/paidApi.ts`, tested) |
+| Paid API (M6, planned, not deployed) | our own call and outcome only: ids, rule, pool address, times, our p and gate bits after payment, commitment, status, outcome, attribution field and header | never a Coingecko field; never proxies a request to Coingecko (`packages/core/src/paidApi.ts`, tested) |
+
+The paid API is not built; only its response contract exists.
 
 ### Grey areas for the team to rule on
 
