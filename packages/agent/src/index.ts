@@ -9,6 +9,7 @@ export * from "./llmSchemas.js";
 export * from "./verifier.js";
 export * from "./gates.js";
 export * from "./prompts.js";
+export * from "./slots.js";
 export * from "./steps.js";
 export * from "./card.js";
 export * from "./ensemble.js";

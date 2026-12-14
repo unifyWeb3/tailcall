@@ -15,6 +15,7 @@ import { calibrate, CALIBRATION_K_OFF_E4 } from "./calibration.js";
 import { combineRuns, DEFAULT_ENSEMBLE_RUNS, minPassingRuns, type AnalystRun, type RuleEnsemble } from "./ensemble.js";
 import { analystSchema, plannerSchema, skepticSchema, type AnalystOutput, type RuleName, type SkepticOutput } from "./llmSchemas.js";
 import { analystPrompt, plannerPrompt, PROMPT_VERSION, skepticPrompt } from "./prompts.js";
+import { fillSlots } from "./slots.js";
 import { runStep } from "./steps.js";
 import { sanitizeUntrusted } from "./untrusted.js";
 import { findNumerals, verifyAll, type Verification } from "./verifier.js";
@@ -145,6 +146,19 @@ function cardFeatures(features: readonly Feature[], set: EvidenceSet): CardFeatu
     return it ? [{ name: n, evidence_id: it.evidenceId, fetched_at: new Date(it.fetchedAtMs).toISOString() }] : [];
   };
   return features.map((f) => ({ ...f, evidence: "pointer" in f.source ? ev(f.source.evidence) : f.source.derivedFrom.flatMap(ev) }));
+}
+
+/** The model writes slots, code fills them. Any text that breaks the no-number rule switches the whole
+ *  narrative to a code template; claims keep their code-checked values. Wording only: p, gates and
+ *  sealing never depend on this. */
+function narrativeOf(summary: string, claims: readonly CardClaim[], features: readonly Feature[]): NonNullable<Card["narrative"]> {
+  const s = fillSlots(summary, features);
+  const filled = claims.map((c) => ({ c, r: fillSlots(c.text, features) }));
+  if (s.ok && filled.every((x) => x.r.ok)) {
+    return { summary: s.text, claims: filled.map((x) => ({ ...x.c, text: x.r.ok ? x.r.text : x.c.text })), wording: "model" };
+  }
+  const names = [...new Set(claims.map((c) => c.feature))].join(", ");
+  return { summary: `Forecast drawn from these verified features: ${names}.`, claims: claims.map((c) => ({ ...c, text: `Checked feature ${c.feature}.` })), wording: "template" };
 }
 
 function feedbackOf(v: Verification): string[] {
@@ -413,7 +427,7 @@ export async function runPipeline(c: Candidate, deps: PipelineDeps): Promise<Pip
     calls: calls.map((x) => ({ rule: x.rule, p_bps: x.pBps, raw_p_bps: x.rawPBps, p_runs: x.pRuns, spread_bps: x.spreadBps, t0: x.t0, horizon_ts: x.horizonTs, gates_ran: x.gates.ran, gates_passed: x.gates.passed })),
     rules,
     features: cardFeatures(f2, set2),
-    narrative: v2.grounded && !constant ? { summary: analyst.summary, claims } : null,
+    narrative: v2.grounded && !constant ? narrativeOf(analyst.summary, claims, f2) : null,
     // Only the chosen (passing) run's re-verification on fresh evidence can add rejections here.
     grounding: { ...grounding0, final: v2.grounded, rejected: v2.grounded ? [] : feedbackOf(v2) },
   };

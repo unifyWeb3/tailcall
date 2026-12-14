@@ -20,11 +20,11 @@ const goodAnalyst = (p: SyntheticPool): AnalystOutput => ({
     { rule: "NO_CRASH_1H", p_bps: 9100 },
   ],
   claims: [
-    { feature: "reserve_usd", text: "Reserve is about $48.3k.", asserted_value: p.reserveUsd, comparator: "eq", tolerance: "0" },
-    { feature: "gt_score", text: "The token score is 61.5.", asserted_value: String(p.gtScore), comparator: "eq", tolerance: "0" },
+    { feature: "reserve_usd", text: "Reserve is about {{reserve_usd}}.", asserted_value: p.reserveUsd, comparator: "eq", tolerance: "0" },
+    { feature: "gt_score", text: "The token score is {{gt_score}}.", asserted_value: String(p.gtScore), comparator: "eq", tolerance: "0" },
     { feature: "mint_authority", text: "Mint authority is revoked.", asserted_value: "no", comparator: "eq", tolerance: "0" },
   ],
-  summary: "Liquidity near $48.3k with steady two-sided flow; the pool is 95 minutes old.",
+  summary: "Liquidity near {{reserve_usd}} with steady two-sided flow; the pool is {{age_minutes}} old.",
 });
 const noVeto = { verdicts: [{ rule: "LP_HOLD_1H", veto: false, reason: "Evidence supports it." }, { rule: "NO_CRASH_1H", veto: false, reason: "Evidence supports it." }] };
 
@@ -124,6 +124,25 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     expect(r.card.status).toBe("call");
     const second = seen.filter((s) => s.role === "analyst")[3];
     expect(second?.user).toContain('the number "$99k"');
+  });
+
+  it("a summary that breaks the no-number rule gives the template wording, with the same p_bps and gates", async () => {
+    const p = P();
+    const run = async (summary: string) => {
+      const { deps } = setup(p, (role) => (role === "planner" ? { requests: [] } : role === "analyst" ? { ...goodAnalyst(p), summary } : noVeto));
+      const r = await runPipeline(cand(p), deps);
+      reset();
+      return r;
+    };
+    const good = await run("Liquidity near {{reserve_usd}} with steady two-sided flow.");
+    const bad = await run("Liquidity is strong across every venue.");
+    expect(good.card.narrative?.wording).toBe("model");
+    expect(good.card.narrative?.summary).toContain("$");
+    expect(bad.card.narrative?.wording).toBe("template");
+    expect(bad.card.narrative?.summary).toBe("Forecast drawn from these verified features: reserve_usd, gt_score, mint_authority.");
+    expect(bad.card.narrative?.claims.map((c) => c.value)).toEqual(good.card.narrative?.claims.map((c) => c.value));
+    expect(bad.card.status).toBe(good.card.status);
+    expect(bad.calls.map((c) => [c.rule, c.pBps, c.gates.ran, c.gates.passed])).toEqual(good.calls.map((c) => [c.rule, c.pBps, c.gates.ran, c.gates.passed]));
   });
 
   it("still ungrounded after one regeneration: evidence-only card, no narrative, no call", async () => {
@@ -231,7 +250,7 @@ describe("pipeline (synthetic evidence, scripted model)", () => {
     const card = JSON.stringify(r.card);
     expect(card).not.toContain("Zebramarker");
     expect(card).not.toContain("9900");
-    expect(r.card.narrative?.claims.map((c) => c.text)).toEqual(goodAnalyst(p).claims.map((c) => c.text));
+    expect(r.card.narrative?.claims.map((c) => c.text)).toEqual([`Reserve is about $${Number(p.reserveUsd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`, `The token score is ${p.gtScore}.`, "Mint authority is revoked."]);
     expect(r.card.grounding.rejected).toEqual([]);
     // The failure is kept for the log and the C2 first-pass rate only.
     expect(r.failedRuns).toEqual([{ round: 1, reasons: expect.arrayContaining([expect.stringContaining("Zebramarker")]) }]);

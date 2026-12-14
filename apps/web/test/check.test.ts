@@ -41,11 +41,11 @@ function fakeFetch(opts: { analystP?: [number, number]; missing?: boolean; analy
             ? {
                 calls: [{ rule: "LP_HOLD_1H", p_bps: lp }, { rule: "NO_CRASH_1H", p_bps: nc }],
                 claims: [
-                  { feature: "reserve_usd", text: "Reserve is about $48.3k.", asserted_value: p.reserveUsd, comparator: "eq", tolerance: "0" },
-                  { feature: "gt_score", text: "The token score is 61.5.", asserted_value: String(p.gtScore), comparator: "eq", tolerance: "0" },
+                  { feature: "reserve_usd", text: "Reserve is about {{reserve_usd}}.", asserted_value: p.reserveUsd, comparator: "eq", tolerance: "0" },
+                  { feature: "gt_score", text: "The token score is {{gt_score}}.", asserted_value: String(p.gtScore), comparator: "eq", tolerance: "0" },
                   { feature: "mint_authority", text: "Mint authority is revoked.", asserted_value: "no", comparator: "eq", tolerance: "0" },
                 ],
-                summary: "Liquidity near $48.3k with two-sided flow.",
+                summary: "Liquidity near {{reserve_usd}} with two-sided flow.",
               }
             : { verdicts: [{ rule: "LP_HOLD_1H", veto: false, reason: "Supported." }, { rule: "NO_CRASH_1H", veto: false, reason: "Supported." }] };
       return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(reply) }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }), { status: 200 });

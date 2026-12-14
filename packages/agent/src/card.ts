@@ -64,7 +64,7 @@ export interface Card {
   readonly calls: readonly CardCall[];
   readonly rules: readonly CardRuleDecision[];
   readonly features: readonly CardFeature[];
-  readonly narrative: { readonly summary: string; readonly claims: readonly CardClaim[] } | null;
+  readonly narrative: { readonly summary: string; readonly claims: readonly CardClaim[]; readonly wording: "model" | "template" } | null;
   /**
    * rounds: per analyst round, runs answered and runs passing (counts only; a failed run's text
    * never reaches the card). rejected: the chosen passing run's claims that failed again on fresh

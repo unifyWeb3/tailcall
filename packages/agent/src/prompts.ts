@@ -7,7 +7,7 @@ import { EXTRA_ENDPOINTS, EXTRA_NAMES, PLANNER_MAX_EXTRAS } from "./endpoints.js
 import type { Feature } from "./featurizer.js";
 import type { AnalystOutput, RuleName } from "./llmSchemas.js";
 
-export const PROMPT_VERSION = "m2-2026-12-05d";
+export const PROMPT_VERSION = "m2-2026-12-14-slots";
 
 export const RULE_TEXT: Record<RuleName, string> = {
   LP_HOLD_1H: "LP_HOLD_1H: YES if liquidity providers remove less than USD 5,000 in total (gross; adds do not offset) from the pool in the hour after t0.",
@@ -45,8 +45,7 @@ export function analystPrompt(
       "You are the analyst. For each rule give p_bps: your probability, in basis points (100..9900), that the rule resolves YES.",
       "Then give 2 to 6 claims supporting the forecast. Each claim is about exactly one feature: feature = its name, asserted_value = its value exactly as shown, comparator eq, tolerance \"0\".",
       "A claim may instead bound a number: comparator gte or lte with asserted_value a number the feature meets.",
-      "A claim's text describes only its own feature; the only number it may contain is that claim's asserted_value (rounding allowed).",
-      "In the summary, every number must equal a feature value (rounding allowed). Do not write dates or probabilities in text.",
+      "In summary and in each claim's text, write no digits, no %, no $, no addresses and no dates. Where you need a number, write a slot {{feature_name}} using a name from <features>; code fills in the value. Do not use the words all, entire, every, none or whole about amounts.",
       "summary: at most 3 short plain sentences on why.",
     ].join("\n"),
     user: [

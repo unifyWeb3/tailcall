@@ -649,6 +649,7 @@ function renderCheck(r) {
   const n = r.narrative;
   $("result-narrative").innerHTML = n ? `<div class="narrative-card"><div class="mini-label">Why</div>
     <p class="narrative-summary">${esc(n.summary)}</p>
+    ${n.wording === "model" ? `<p class="fineprint">Worded by the model. Every number here was filled in by code from CoinGecko data.</p>` : n.wording === "template" ? `<p class="fineprint">Plain template: the model's wording broke the no-number rule.</p>` : ""}
     <ul class="claims">${n.claims.map((c) => `<li>${esc(c.text)} <span class="fineprint">checked: <code>${esc(c.feature)}</code> = ${esc(c.value)}</span></li>`).join("")}</ul></div>` : "";
   renderFeatures(r);
   sec.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });

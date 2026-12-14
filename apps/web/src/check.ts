@@ -114,7 +114,7 @@ export interface CheckResult {
   readonly why: Record<PolicyKey, Why>;
   readonly rules: readonly CheckRule[];
   readonly features: readonly CheckFeature[];
-  readonly narrative: { readonly summary: string; readonly claims: readonly { readonly text: string; readonly feature: string; readonly value: string }[] } | null;
+  readonly narrative: { readonly summary: string; readonly wording: "model" | "template"; readonly claims: readonly { readonly text: string; readonly feature: string; readonly value: string }[] } | null;
   readonly grounding: { readonly first_pass: boolean | null; readonly final: boolean | null };
   readonly attribution: Card["attribution"];
 }
@@ -225,7 +225,7 @@ export function toResult(card: Card, kE4: number, b1: (r: RuleName) => number, b
       evidence: f.evidence.map((e) => ({ name: e.name, endpoint: endpointOf(e.name), fetched_at: e.fetched_at })),
       formula: "formula" in f.source ? f.source.formula : null,
     })),
-    narrative: card.narrative ? { summary: card.narrative.summary, claims: card.narrative.claims.map((c) => ({ text: c.text, feature: c.feature, value: c.value })) } : null,
+    narrative: card.narrative ? { summary: card.narrative.summary, wording: card.narrative.wording, claims: card.narrative.claims.map((c) => ({ text: c.text, feature: c.feature, value: c.value })) } : null,
     grounding: { first_pass: card.grounding.first_pass, final: card.grounding.final },
     attribution: card.attribution,
   };

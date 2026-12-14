@@ -42981,7 +42981,7 @@ function evaluateGates(i) {
 
 // packages/agent/src/prompts.ts
 init_define_BASE_RATES();
-var PROMPT_VERSION = "m2-2026-12-05d";
+var PROMPT_VERSION = "m2-2026-12-14-slots";
 var RULE_TEXT = {
   LP_HOLD_1H: "LP_HOLD_1H: YES if liquidity providers remove less than USD 5,000 in total (gross; adds do not offset) from the pool in the hour after t0.",
   NO_CRASH_1H: "NO_CRASH_1H: YES if the lowest one-minute candle low in the hour after t0 stays at or above half of the close of the last complete candle before t0."
@@ -43019,8 +43019,7 @@ function analystPrompt(features, rules, feedback = []) {
       "You are the analyst. For each rule give p_bps: your probability, in basis points (100..9900), that the rule resolves YES.",
       'Then give 2 to 6 claims supporting the forecast. Each claim is about exactly one feature: feature = its name, asserted_value = its value exactly as shown, comparator eq, tolerance "0".',
       "A claim may instead bound a number: comparator gte or lte with asserted_value a number the feature meets.",
-      "A claim's text describes only its own feature; the only number it may contain is that claim's asserted_value (rounding allowed).",
-      "In the summary, every number must equal a feature value (rounding allowed). Do not write dates or probabilities in text.",
+      "In summary and in each claim's text, write no digits, no %, no $, no addresses and no dates. Where you need a number, write a slot {{feature_name}} using a name from <features>; code fills in the value. Do not use the words all, entire, every, none or whole about amounts.",
       "summary: at most 3 short plain sentences on why."
     ].join("\n"),
     user: [
@@ -43051,6 +43050,39 @@ ${JSON.stringify({ calls: analyst.calls, claims: analyst.claims.map((c) => ({ te
 </analyst_forecast>`
     ].join("\n\n")
   };
+}
+
+// packages/agent/src/slots.ts
+init_define_BASE_RATES();
+var SLOT = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
+var BASE58_RUN = /[1-9A-HJ-NP-Za-km-z]{32,44}/;
+var QUANTIFIERS = /\b(all|entire|every|none|whole)\b/i;
+function formatFeature(f) {
+  if (f.value === null || f.value === "") return null;
+  const n = Number(f.value);
+  if (f.kind === "numeric" && Number.isFinite(n)) {
+    if (f.unit === "USD") return n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (f.unit === "%") return `${n.toFixed(1)}%`;
+    return f.value;
+  }
+  return f.value;
+}
+function fillSlots(text2, features) {
+  const outside = text2.replace(SLOT, "");
+  if (/\d/.test(outside)) return { ok: false, reason: "contains a digit" };
+  if (/[%$]/.test(outside)) return { ok: false, reason: "contains % or $" };
+  if (BASE58_RUN.test(outside)) return { ok: false, reason: "contains an address-like run" };
+  const q = QUANTIFIERS.exec(outside);
+  if (q) return { ok: false, reason: `uses the word "${(q[1] ?? "").toLowerCase()}"` };
+  const byName = new Map(features.map((f) => [f.name, f]));
+  let bad = null;
+  const filled = text2.replace(SLOT, (_m, name) => {
+    const f = byName.get(name);
+    const v = f ? formatFeature(f) : null;
+    if (v === null) bad ??= f ? `slot ${name} has no value` : `unknown slot ${name}`;
+    return v ?? "";
+  });
+  return bad !== null ? { ok: false, reason: bad } : { ok: true, text: filled };
 }
 
 // packages/agent/src/steps.ts
@@ -43138,6 +43170,15 @@ function cardFeatures(features, set2) {
     return it ? [{ name: n, evidence_id: it.evidenceId, fetched_at: new Date(it.fetchedAtMs).toISOString() }] : [];
   };
   return features.map((f) => ({ ...f, evidence: "pointer" in f.source ? ev(f.source.evidence) : f.source.derivedFrom.flatMap(ev) }));
+}
+function narrativeOf(summary, claims, features) {
+  const s = fillSlots(summary, features);
+  const filled = claims.map((c) => ({ c, r: fillSlots(c.text, features) }));
+  if (s.ok && filled.every((x) => x.r.ok)) {
+    return { summary: s.text, claims: filled.map((x) => ({ ...x.c, text: x.r.ok ? x.r.text : x.c.text })), wording: "model" };
+  }
+  const names = [...new Set(claims.map((c) => c.feature))].join(", ");
+  return { summary: `Forecast drawn from these verified features: ${names}.`, claims: claims.map((c) => ({ ...c, text: `Checked feature ${c.feature}.` })), wording: "template" };
 }
 function feedbackOf(v) {
   return [
@@ -43353,7 +43394,7 @@ async function runPipeline(c, deps) {
     calls: calls.map((x) => ({ rule: x.rule, p_bps: x.pBps, raw_p_bps: x.rawPBps, p_runs: x.pRuns, spread_bps: x.spreadBps, t0: x.t0, horizon_ts: x.horizonTs, gates_ran: x.gates.ran, gates_passed: x.gates.passed })),
     rules,
     features: cardFeatures(f2, set2),
-    narrative: v2.grounded && !constant ? { summary: analyst.summary, claims } : null,
+    narrative: v2.grounded && !constant ? narrativeOf(analyst.summary, claims, f2) : null,
     // Only the chosen (passing) run's re-verification on fresh evidence can add rejections here.
     grounding: { ...grounding0, final: v2.grounded, rejected: v2.grounded ? [] : feedbackOf(v2) }
   };
@@ -43440,7 +43481,7 @@ function toResult(card, kE4, b1, baseToken, market = null) {
       evidence: f.evidence.map((e2) => ({ name: e2.name, endpoint: endpointOf(e2.name), fetched_at: e2.fetched_at })),
       formula: "formula" in f.source ? f.source.formula : null
     })),
-    narrative: card.narrative ? { summary: card.narrative.summary, claims: card.narrative.claims.map((c) => ({ text: c.text, feature: c.feature, value: c.value })) } : null,
+    narrative: card.narrative ? { summary: card.narrative.summary, wording: card.narrative.wording, claims: card.narrative.claims.map((c) => ({ text: c.text, feature: c.feature, value: c.value })) } : null,
     grounding: { first_pass: card.grounding.first_pass, final: card.grounding.final },
     attribution: card.attribution
   };
