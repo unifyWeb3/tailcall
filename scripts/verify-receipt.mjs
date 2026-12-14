@@ -4,7 +4,7 @@
 // Usage: node scripts/verify-receipt.mjs <receipt.json>   (or pipe JSON on stdin)
 //
 // The checks live in apps/web/public/verify-core.js, the same file the browser page
-// (https://tailcall.vercel.app/verify.html) and the MCP tool `verify_receipt` run. This file is
+// (https://tailcall.vercel.app/verify) and the MCP tool `verify_receipt` run. This file is
 // only the command-line surface: it reads the input, supplies node:crypto's SHA-256, and prints
 // every reason it found rather than one at a time.
 //

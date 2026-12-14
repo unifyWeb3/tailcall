@@ -1,7 +1,7 @@
 // The Tailcall receipt verifier, as one pure function with no imports, no I/O and no Node APIs.
 //
 // The same file is used by:
-//   - the browser page /verify.html (WebCrypto SHA-256, nothing leaves the tab)
+//   - the browser page /verify (WebCrypto SHA-256, nothing leaves the tab)
 //   - scripts/verify-receipt.mjs (node:crypto, the CLI a third party runs)
 //   - the MCP tool `verify_receipt` (apps/web/src/mcp.ts)
 // so a receipt is judged by one implementation on every surface.
