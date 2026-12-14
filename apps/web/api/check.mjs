@@ -19532,8 +19532,8 @@ function formatSnapshot(features) {
     const ratio = volume1 / (volume24 / 24);
     if (Number.isFinite(ratio) && ratio >= 0.05) pace = `1h volume ${ratio.toFixed(1)}x the 24h hourly average.`;
   }
-  if (trades !== null && pace !== null) lines.push(`Flow: ${trades} ${pace}`);
-  else if (trades !== null) lines.push(`Flow: ${trades}`);
+  if (trades !== null && pace !== null) lines.push(`Trades: ${trades} ${pace}`);
+  else if (trades !== null) lines.push(`Trades: ${trades}`);
   else if (pace !== null) lines.push(`Volume: ${pace}`);
   return lines;
 }

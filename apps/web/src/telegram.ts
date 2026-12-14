@@ -106,8 +106,9 @@ function featureNumbers(features: CheckLike["features"]): Map<string, number> {
 
 /**
  * The market snapshot from the same CoinGecko fields the forecast used: price, the last hour's change,
- * 24h volume, liquidity, holders and top-10 share, then 1h buys and sells and how the hour compares
- * with the day's pace. Context, not a forecast; every line is a CoinGecko field, and any missing
+ * 24h volume, liquidity, holders and top-10 share, then the last hour's buy and sell trade counts and
+ * how its volume compares with the day's pace. Counts are not money flow: many small buys can sit
+ * beside a falling price. Context, not a forecast; every line is a CoinGecko field, and any missing
  * field is simply left out.
  */
 export function formatSnapshot(features: CheckLike["features"]): string[] {
@@ -140,8 +141,8 @@ export function formatSnapshot(features: CheckLike["features"]): string[] {
     const ratio = volume1 / (volume24 / 24);
     if (Number.isFinite(ratio) && ratio >= 0.05) pace = `1h volume ${ratio.toFixed(1)}x the 24h hourly average.`;
   }
-  if (trades !== null && pace !== null) lines.push(`Flow: ${trades} ${pace}`);
-  else if (trades !== null) lines.push(`Flow: ${trades}`);
+  if (trades !== null && pace !== null) lines.push(`Trades: ${trades} ${pace}`);
+  else if (trades !== null) lines.push(`Trades: ${trades}`);
   else if (pace !== null) lines.push(`Volume: ${pace}`);
   return lines;
 }
