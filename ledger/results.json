@@ -3,8 +3,8 @@
   "generated_by": "pnpm results (packages/core/src/results.ts)",
   "program": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
   "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
-  "as_of": 1797216564,
-  "as_of_utc": "2026-12-14T02:49:24.000Z",
+  "as_of": 1797217700,
+  "as_of_utc": "2026-12-14T03:08:20.000Z",
   "cutoff": 1797249600,
   "final": false,
   "definitions": {
@@ -24,7 +24,7 @@
   "counts": {
     "calls_committed": 52,
     "call_accounts": 52,
-    "ledger_records": 43,
+    "ledger_records": 46,
     "sealed_as_of": 52
   },
   "rules": {
@@ -100,7 +100,7 @@
       "status": "not evaluable",
       "provisional": true,
       "sealed": 52,
-      "with_grounding_record": 43
+      "with_grounding_record": 46
     },
     "C3": {
       "status": "not evaluable"
@@ -682,7 +682,7 @@
       "category": "pending",
       "t0": 1797213900,
       "horizon_ts": 1797217500,
-      "p_bps": null,
+      "p_bps": 8586,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 8462,
@@ -695,7 +695,7 @@
       "category": "pending",
       "t0": 1797213900,
       "horizon_ts": 1797217500,
-      "p_bps": null,
+      "p_bps": 7610,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 7778,
@@ -708,7 +708,7 @@
       "category": "pending",
       "t0": 1797213900,
       "horizon_ts": 1797217500,
-      "p_bps": null,
+      "p_bps": 8536,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 8462,
