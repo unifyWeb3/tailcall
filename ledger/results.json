@@ -3,10 +3,10 @@
   "generated_by": "pnpm results (packages/core/src/results.ts)",
   "program": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
   "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
-  "as_of": 1797241408,
-  "as_of_utc": "2026-12-14T09:43:28.000Z",
+  "as_of": 1797249600,
+  "as_of_utc": "2026-12-14T12:00:00.000Z",
   "cutoff": 1797249600,
-  "final": false,
+  "final": true,
   "definitions": {
     "brier": "brier_e8 = (p_bps - 10000*o)^2; BS = mean over scored calls (resolved, plus never revealed at 1e8)",
     "b1": "YES share of the rule's calls resolved on chain (final_ts) before the call's t0, bps, half up, clamped [100, 9900]; 5000 when none",
@@ -22,9 +22,9 @@
     }
   },
   "counts": {
-    "calls_committed": 63,
-    "call_accounts": 63,
-    "ledger_records": 54,
+    "calls_committed": 66,
+    "call_accounts": 66,
+    "ledger_records": 63,
     "sealed_as_of": 63
   },
   "rules": {
@@ -94,26 +94,26 @@
   "claims": {
     "C1": {
       "status": "not evaluable",
-      "provisional": true
+      "provisional": false
     },
     "C2": {
-      "status": "not evaluable",
-      "provisional": true,
-      "sealed": 63,
-      "with_grounding_record": 54
+      "status": "supported",
+      "provisional": false,
+      "ungrounded_numerals": 0,
+      "first_pass_grounding_rate": 0.730159
     },
     "C3": {
       "status": "not evaluable"
     },
     "C4": {
       "status": "falsified",
-      "provisional": true,
+      "provisional": false,
       "sealed": 63,
       "counts_match": false
     },
     "C5": {
       "status": "not evaluable",
-      "provisional": true
+      "provisional": false
     }
   },
   "calls": [
