@@ -2,7 +2,7 @@
 
 > A one-hour risk check for Solana DEX pools, built on the CoinGecko on-chain API. It returns two
 > calibrated probabilities, a PASS or BLOCK under a risk policy, and a receipt you can verify offline.
-> Every forecast the worker makes is sealed on Solana devnet before its hour begins.
+> Every forecast in the worker's public record is sealed on Solana devnet before its hour begins.
 
 Data provided by CoinGecko (https://www.coingecko.com/en/api/). On-chain data provided by GeckoTerminal.
 Tailcall is an independent project, not affiliated with or endorsed by CoinGecko. Forecasts only, not
