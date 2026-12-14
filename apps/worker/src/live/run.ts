@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createKeyPairSignerFromBytes, type KeyPairSigner } from "@solana/kit";
 import { KitChain, PROGRAM_ID, programDataAddressOf, readAgentState, readChaos, readLedgerRecords, resultsFor, upgradeAuthorityOf, type ChainPort } from "@tailcall/chain";
 import { chooseT0, ConfigError, EVALUATION_CUTOFF_TS, RULE_SPECS, RULES, sha256, utf8 } from "@tailcall/core";
-import { createLogger, loadDataConfig, openRuntime, realClock, seededRng, type Env } from "@tailcall/data";
+import { createLogger, loadDataConfig, openRuntime, realClock, refreshKeyStatus, seededRng, type Env } from "@tailcall/data";
 import { calibrationKFrom, ensembleRunsFrom, LlmClient, parseLlmConfig, RULE_NAMES, type CallDecision, type JsonMode } from "@tailcall/agent";
 import type { Logger } from "pino";
 import { attemptResolution } from "../resolver.js";
@@ -256,6 +256,15 @@ export async function runLive(o: LiveOptions): Promise<number> {
 
     if (o.once) {
       await engine.reconcile(stop.signal);
+      // A fresh runner has no /key reading, so the headroom guard would refuse every resolve in
+      // the first advance (and in both if the scout phase fails before it reads /key). Read it first.
+      if (rt && rt.credits.keyStatusStale()) {
+        try {
+          await refreshKeyStatus(rt, stop.signal);
+        } catch (e) {
+          log.warn({ err: e instanceof Error ? e.name : "error" }, "key status refresh failed; resolves wait for the scout phase");
+        }
+      }
       await engine.advance(stop.signal);
       const t = await tickGuarded();
       await engine.advance(stop.signal);
