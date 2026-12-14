@@ -3,8 +3,8 @@
   "generated_by": "pnpm results (packages/core/src/results.ts)",
   "program": "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
   "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
-  "as_of": 1797225244,
-  "as_of_utc": "2026-12-14T05:14:04.000Z",
+  "as_of": 1797227472,
+  "as_of_utc": "2026-12-14T05:51:12.000Z",
   "cutoff": 1797249600,
   "final": false,
   "definitions": {
@@ -24,7 +24,7 @@
   "counts": {
     "calls_committed": 54,
     "call_accounts": 54,
-    "ledger_records": 52,
+    "ledger_records": 54,
     "sealed_as_of": 54
   },
   "rules": {
@@ -97,19 +97,19 @@
       "provisional": true
     },
     "C2": {
-      "status": "not evaluable",
+      "status": "supported",
       "provisional": true,
-      "sealed": 54,
-      "with_grounding_record": 52
+      "ungrounded_numerals": 0,
+      "first_pass_grounding_rate": 0.722222
     },
     "C3": {
       "status": "not evaluable"
     },
     "C4": {
-      "status": "falsified",
+      "status": "supported",
       "provisional": true,
       "sealed": 54,
-      "counts_match": false
+      "counts_match": true
     },
     "C5": {
       "status": "not evaluable",
@@ -799,7 +799,7 @@
       "category": "pending",
       "t0": 1797220980,
       "horizon_ts": 1797224580,
-      "p_bps": null,
+      "p_bps": 8862,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 8889,
@@ -812,7 +812,7 @@
       "category": "pending",
       "t0": 1797220980,
       "horizon_ts": 1797224580,
-      "p_bps": null,
+      "p_bps": 7643,
       "outcome": null,
       "unresolvable_code": null,
       "b1_bps": 7692,
