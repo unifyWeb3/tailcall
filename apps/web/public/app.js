@@ -654,8 +654,11 @@ function renderCheck(r) {
 
 function retryableEvidence(r) {
   const a = r.abstain_reason || "";
-  return r.status === "evidence_only"
-    && (a.includes("passed verification") || a.includes("analyst returned no valid answer") || a.includes("more than one model"));
+  const transient = a.includes("pool detail missing or invalid")
+    || a.includes("passed verification")
+    || a.includes("analyst returned no valid answer")
+    || a.includes("more than one model");
+  return (r.status === "evidence_only" || r.status === "abstain") && transient;
 }
 
 async function runCheck(pool) {
