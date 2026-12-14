@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { receiptHash, type ReceiptCore } from "../src/check.js";
 import type { CheckLike } from "../src/mcp.js";
 import type { RecordSummary } from "../src/record.js";
-import { formatCheck, formatRecord, handleUpdate, parseCommand, telegramRoute, type TelegramDeps } from "../src/telegram.js";
+import { formatCheck, formatRecord, formatSnapshot, handleUpdate, parseCommand, telegramRoute, type TelegramDeps } from "../src/telegram.js";
 
 const POOL = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
 const MINT = "9n4nbM75f5Ui33ZbPYXn59EwSgE8CGsHtAeTH5YFeJ9E";
@@ -32,6 +32,17 @@ const result: CheckLike = {
   receipt_hash: receiptHash(core),
   security: { ...CLEAN, blocks: [] },
   rules: core.rules.map((r) => ({ ...r, failures: [] as string[] })),
+  features: [
+    { name: "price_usd", value: "0.00001234", unit: "USD" },
+    { name: "price_change_h1_pct", value: "3.2", unit: "%" },
+    { name: "volume_h24_usd", value: "312400", unit: "USD" },
+    { name: "reserve_usd", value: "84200", unit: "USD" },
+    { name: "holders_count", value: "1204", unit: "count" },
+    { name: "top10_holders_pct", value: "18.3", unit: "%" },
+    { name: "h1_buys", value: "132", unit: "count" },
+    { name: "h1_sells", value: "98", unit: "count" },
+    { name: "volume_h1_usd", value: "31200", unit: "USD" },
+  ],
 };
 const RECORD: RecordSummary = {
   network: "solana-devnet",
@@ -93,26 +104,50 @@ describe("parseCommand", () => {
 describe("replies", () => {
   it("a Balanced check prints both rules, the block reason and the receipt hash", () => {
     const text = formatCheck(POOL, result, "balanced");
-    expect(text.startsWith("BLOCK")).toBe(true);
-    expect(text).toContain("LP_HOLD_1H: 54.9% below 60%");
-    expect(text).toContain("NO_CRASH_1H: 62.4% clears 60%");
+    expect(text.startsWith("Verdict: BLOCK")).toBe(true);
+    expect(text).toContain("LP_HOLD_1H: 54.9% (below 60%)");
+    expect(text).toContain("NO_CRASH_1H: 62.4% (clears 60%)");
     expect(text).toContain("Why: LP_HOLD_1H is 54.9%, below the Balanced limit of 60%");
     expect(text).toContain("Verify: https://tailcall.vercel.app/verify");
     expect(text).toContain("Data by CoinGecko");
   });
 
+  it("a check starts with a market snapshot from the same CoinGecko fields", () => {
+    const text = formatCheck(POOL, result, "balanced");
+    expect(text).toContain("Market: $0.00001234, 1h +3.2%, 24h volume $312.4k.");
+    expect(text).toContain("Liquidity $84.2k, 1,204 holders, top 10 hold 18.3%.");
+    expect(text).toContain("132 buys vs 98 sells in the last hour, 1h volume 2.4x the 24h hourly average.");
+    expect(text).not.toContain("undefined");
+  });
+
+  it("leaves out snapshot lines whose CoinGecko fields are missing", () => {
+    const text = formatSnapshot([{ name: "price_usd", value: "0.42", unit: "USD" }]);
+    expect(text).toEqual(["Market: $0.42."]);
+    expect(formatSnapshot(undefined)).toEqual([]);
+  });
+
+  it("a rule with no forecast says no forecast, not below the threshold", () => {
+    const noForecast = { ...result, rules: [{ ...result.rules[0]!, p_bps: null }, result.rules[1]!] };
+    const text = formatCheck(POOL, noForecast, "balanced");
+    expect(text).toContain("LP_HOLD_1H: no forecast");
+    expect(text).not.toContain("no forecast below");
+    expect(text).toContain("Verdict: BLOCK");
+    expect(text).toContain(`Pool: ${POOL}`);
+    expect(text).not.toContain("—");
+  });
+
   it("the same numbers pass under speculative: the policy changes the verdict, not the forecast", () => {
     const text = formatCheck(POOL, result, "speculative");
-    expect(text.startsWith("PASS")).toBe(true);
-    expect(text).toContain("Speculative policy");
-    expect(text).toContain("LP_HOLD_1H: 54.9% clears 45%");
+    expect(text.startsWith("Verdict: PASS")).toBe(true);
+    expect(text).toContain("Policy: Speculative. Both rules must clear 45%.");
+    expect(text).toContain("LP_HOLD_1H: 54.9% (clears 45%)");
   });
 
   it("the record reply lists counts, skill and both rules, and says what a small sample is not", () => {
     const text = formatRecord(RECORD);
-    expect(text).toContain("47 sealed · 43 revealed · 28 resolved");
-    expect(text).toContain("Right 19 · wrong 9 · BSS +0.23 · mean Brier 0.200");
-    expect(text).toContain("LP_HOLD_1H: 14 resolved · 9 yes · mean 61.2%");
+    expect(text).toContain("47 sealed, 43 revealed, 28 resolved");
+    expect(text).toContain("Right 19, wrong 9. BSS +0.23, mean Brier 0.200.");
+    expect(text).toContain("LP_HOLD_1H: 14 resolved, 9 yes, mean 61.2%");
     expect(text).toContain("A small sample is not evidence of an edge.");
   });
 });
@@ -133,7 +168,7 @@ describe("handleUpdate", () => {
     await handleUpdate(update(POOL, 201), counting, send);
     await handleUpdate(update(POOL, 201), counting, send);
     expect(checks).toBe(1);
-    expect(sent[0]!.text).toContain("Checking 7xKX…gAsU");
+    expect(sent[0]!.text).toContain("Checking pool 7xKX…gAsU under the balanced policy.");
     expect(sent[1]!.text).toContain("BLOCK");
     expect(sent[2]!.text).toContain("One check per chat every 2 minutes");
   });
@@ -141,10 +176,10 @@ describe("handleUpdate", () => {
   it("reports a check error instead of a verdict, and asks groups to DM", async () => {
     const { sent, send } = collector();
     await handleUpdate(update(MINT, 301), deps, send);
-    expect(sent[0]!.text).toContain("Checking 9n4n…eJ9E");
+    expect(sent[0]!.text).toContain("Checking pool 9n4n…eJ9E under the balanced policy.");
     expect(sent[1]!.text).toContain("That is not a Solana pool address.");
     await handleUpdate(update("/help", 302, "group"), deps, send);
-    expect(sent[2]!.text).toContain("DM the bot");
+    expect(sent[2]!.text).toContain("direct messages");
   });
 });
 

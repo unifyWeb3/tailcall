@@ -51,6 +51,7 @@ independent project, not affiliated with or endorsed by CoinGecko.
 | See the sealed record | <https://tailcall.vercel.app/#record>: every call, read from Solana devnet in your browser |
 | Verify a result without trusting us | Open <https://tailcall.vercel.app/verify> and press "A real receipt" (no clone, no Node), or press `Copy guardrail JSON` and run `node scripts/verify-receipt.mjs receipt.json` |
 | Re-derive the record from the chain | `git fetch origin tick-state && git worktree add ../tailcall-state origin/tick-state && pnpm verify --ledger ../tailcall-state/ledger --strict` (no key, no funds; the live ledger is on the `tick-state` branch) |
+| Use it from a chat | Message [@tailcall_check_bot](https://t.me/tailcall_check_bot) with a pool address, or `/help` |
 | Run the tests | `SECRET_SCAN_ALLOW_NO_VALUES=1 pnpm run ci` |
 | Call it from an agent | MCP at `https://tailcall.vercel.app/mcp` ([how](#use-it-from-an-agent)), or [`llms.txt`](apps/web/public/llms.txt) |
 | Watch the 3-minute story | [Demo video](#demo-video) |
@@ -91,9 +92,11 @@ What you can do with it:
   they do not match. `Share card` downloads a PNG of the same result.
 - **Check a trade's price.** An agent about to swap sends the price its quote implies; Tailcall
   compares it with CoinGecko's token price and blocks when the gap is too wide (`check_trade_price`
-  over MCP, or `GET /api/check?price=1&token=<mint>&quote_price_usd=<n>`). The receipt is hashed
-  and `pnpm verify:receipt` recomputes the gap, the blocks and the decision. If CoinGecko is
-  down or has no price, you get an error or a BLOCK, never a pass.
+  over MCP, or `GET /api/check?price=1&token=<mint>&quote_price_usd=<n>`). With `jupiter: true` on
+  the MCP tool, or `&jupiter=1` on the HTTP route, Tailcall derives that price from a live Jupiter
+  Swap V2 route instead, with USDC on one side and no key or wallet. The receipt is hashed and
+  `pnpm verify:receipt` recomputes the gap, the blocks and the decision. If CoinGecko is down or has
+  no price, you get an error or a BLOCK, never a pass.
 - **Ask why.** `Why this decision` under the verdict lists every reason it blocked, or every check
   it cleared, each with the number, the limit and the CoinGecko endpoint behind it. Every result
   also shows how far the pool's own price is from CoinGecko's token price.
@@ -179,9 +182,13 @@ market data and Tailcall's for the guardrail). Four tools:
   `combined_decision` is `PASS` only when both pass.
 - `check_trade_price`: a price check for an agent trade. Give it the token mint and the USD price
   your swap quote implies; it compares that with CoinGecko's token price and returns `PASS` or
-  `BLOCK` in a hashed receipt. It blocks when the gap is wider than `max_gap_bps` (default 300 =
-  3%), when CoinGecko reports a last trade older than 15 minutes, or when CoinGecko has no price.
-  One CoinGecko call, no forecast, 30 checks per IP per 10 minutes.
+  `BLOCK` in a hashed receipt. Set `jupiter: true` instead of `quote_price_usd` and Tailcall asks
+  Jupiter's aggregator for a live USDC route, derives the price from the raw amounts and runs the
+  same check; the route is returned as `quote` beside the receipt, not inside it, so the receipt
+  still verifies offline. It blocks when the gap is wider than `max_gap_bps` (default 300 = 3%),
+  when CoinGecko reports a last trade older than 15 minutes, or when CoinGecko has no price. One
+  CoinGecko call and, in Jupiter mode, one quote plus one mint read, no forecast, 30 checks per IP
+  per 10 minutes.
 - `verify_receipt`: the offline verifier as a tool, for both kinds of receipt. It recomputes each
   calibrated probability, the security blocks, the quote-to-market gap, the decision and the receipt
   hash, and refuses with every reason found.
@@ -205,8 +212,8 @@ curl -s https://tailcall.vercel.app/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
-A browser `GET` on `/mcp` returns `405` with `allow: POST` by design: MCP is JSON-RPC over `POST`,
-so there is nothing to see in an address bar. Use the curl above or an MCP client.
+A browser `GET` on `/mcp` returns a short usage page; the protocol itself is JSON-RPC over `POST`,
+so use the curl above or an MCP client.
 
 A real session, trimmed (02:34 UTC):
 
@@ -227,8 +234,24 @@ $ curl -s https://tailcall.vercel.app/mcp -H 'content-type: application/json' \
 
 An agent that does not speak MCP can read [`llms.txt`](apps/web/public/llms.txt) and call
 `GET /api/check?pool=` directly, or `GET /api/check?price=1&token=<mint>&quote_price_usd=<n>` for the
-price check. The code is `apps/web/src/mcp.ts`, tested in
+price check. Add `&jupiter=1` instead of `quote_price_usd` for a live Jupiter quote. The code is
+`apps/web/src/mcp.ts`, tested in
 `apps/web/test/mcp.test.ts` (a receipt from `check_pool` passes `verify_receipt`).
+
+## Check a pool from Telegram
+
+[@tailcall_check_bot](https://t.me/tailcall_check_bot) is the same check in a chat, for people who
+do not run an MCP client. Send a pool address, or `/check <pool> [conservative|balanced|speculative]`.
+`/record` returns the sealed record read from Solana devnet, and `/help` lists the commands.
+
+A reply carries the verdict, the pool and policy, a market snapshot, both calibrated probabilities,
+the first reason, the token-security result and the receipt hash. The snapshot is context from the
+same CoinGecko fields the forecast used: price, the last hour's change, 24h volume, liquidity,
+holders and top-10 share, then 1h buys and sells and how that hour compares with the day's pace. It
+is not a second forecast.
+
+One check per chat every 2 minutes. The bot stores no messages, receipts or chat ids beyond a
+per-instance cooldown. It is a human surface over the same check, not a separate model or pipeline.
 
 ## Verify it yourself in 30 seconds
 
@@ -273,11 +296,11 @@ No key and no funds are needed for the first two.
 
 ## Results
 
-State on 2026-12-14, 02:35 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative, and the MCP tool `get_record` returns the same numbers read from devnet.
+State on 2026-12-14, 03:29 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative, and the MCP tool `get_record` returns the same numbers read from devnet.
 
 | Record | Calls | What it shows |
 | --- | --- | --- |
-| **Production (sealed)** | **47 sealed, 43 revealed, 28 resolved** | Mean Brier 0.200 and BSS +0.23 against the base rate on the 28 resolved calls; 13 unresolvable (CoinGecko data gaps), 6 pending. Twenty-eight calls is still a small sample: above the base rate, not evidence of an edge. Every one stays listed, hit or miss |
+| **Production (sealed)** | **52 sealed, 46 revealed, 30 resolved** | Mean Brier 0.207 and BSS +0.21 against the base rate on the 30 resolved calls; 13 unresolvable (CoinGecko data gaps), 9 pending. Thirty calls is still a small sample: above the base rate, not evidence of an edge. Every one stays listed, hit or miss |
 | Rehearsal agent (demo key, devnet) | 6 sealed, 5 resolved | The full commit → reveal → resolve path works on chain. Mean Brier 0.388; not part of the record |
 | Shadow mode (no chain writes) | 135, from 2026-12-06 to 2026-12-07 | The raw agent was overconfident and scored below the base rate |
 

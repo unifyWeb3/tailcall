@@ -19258,15 +19258,16 @@ var TOOLS = [
   },
   {
     name: "check_trade_price",
-    description: "Price check for an agent trade: compares the price a swap quote implies with CoinGecko's on-chain token price (/onchain/simple/networks/solana/token_price) and returns PASS or BLOCK in a hashed receipt that verify_receipt can check. BLOCKs when the gap is wider than max_gap_bps, when CoinGecko reports a last trade for the token more than 15 minutes old, or when CoinGecko has no price. One CoinGecko call, no forecast, fast. Data provided by CoinGecko. Not financial advice.",
+    description: "Price check for an agent trade: compares the price a swap quote implies with CoinGecko's on-chain token price (/onchain/simple/networks/solana/token_price) and returns PASS or BLOCK in a hashed receipt that verify_receipt can check. Pass quote_price_usd, or set jupiter:true and Tailcall derives the price from a live Jupiter Swap V2 route (1 USDC in, or 1 token out when there is no buy route). BLOCKs when the gap is wider than max_gap_bps, when CoinGecko reports a last trade for the token more than 15 minutes old, or when CoinGecko has no price. One CoinGecko call, no forecast, fast. Data provided by CoinGecko; Jupiter provides the optional quote. Not financial advice.",
     inputSchema: {
       type: "object",
       properties: {
         token: { type: "string", description: "Solana token mint address (the token being bought or sold)." },
-        quote_price_usd: { type: "number", description: "USD price per one token implied by the swap quote (for example USD value in divided by tokens out)." },
+        quote_price_usd: { type: "number", description: "USD price per one token implied by the swap quote (for example USD value in divided by tokens out). Omit when jupiter is true." },
+        jupiter: { type: "boolean", description: "When true, Tailcall asks Jupiter for a live USDC route and derives quote_price_usd from it. Keyless and rate-limited; do not send quote_price_usd at the same time." },
         max_gap_bps: { type: "integer", description: "Widest quote-to-market gap allowed, in basis points (10 to 2000, default 300 = 3%)." }
       },
-      required: ["token", "quote_price_usd"]
+      required: ["token"]
     }
   },
   {
@@ -19324,10 +19325,25 @@ async function callTool(name, args, ip, deps) {
   }
   if (name === "check_trade_price") {
     const token = typeof args["token"] === "string" ? args["token"].trim() : "";
-    const { status, body } = await deps.price(token, args["quote_price_usd"], args["max_gap_bps"], ip);
+    const jupiter = args["jupiter"] === true;
+    if (!jupiter && args["quote_price_usd"] === void 0) {
+      return text("Give quote_price_usd, or set jupiter:true and Tailcall will derive it from a live Jupiter route.", true);
+    }
+    const { status, body } = await deps.price(token, jupiter ? void 0 : args["quote_price_usd"], args["max_gap_bps"], ip, jupiter);
     const b = body;
     if (b.ok !== true) return text(`${b.error ?? "The price check failed."} (HTTP ${status})`, true);
-    return text(JSON.stringify({ decision: b.receipt.decision, receipt: b.receipt, note: "A price check, not advice. Prices move: check again right before trading. Verify with verify_receipt. Data provided by CoinGecko." }, null, 2));
+    return text(
+      JSON.stringify(
+        {
+          decision: b.receipt.decision,
+          quote: b.quote ?? null,
+          receipt: b.receipt,
+          note: "A price check, not advice. Prices move: check again right before trading. The optional quote is a live Jupiter route; the reference price is CoinGecko's. Verify with verify_receipt."
+        },
+        null,
+        2
+      )
+    );
   }
   if (name === "get_record") {
     const record2 = await deps.record();
@@ -19453,20 +19469,87 @@ function parseCommand(text2) {
 }
 var short = (text2, head = 4, tail = 4) => `${text2.slice(0, head)}\u2026${text2.slice(-tail)}`;
 var signed = (n) => `${n > 0 ? "+" : ""}${n.toFixed(2)}`;
+var compact = (n) => {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}b`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}m`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+  return n.toFixed(0);
+};
+var usd = (n) => `$${compact(n)}`;
+var tokenPrice = (n) => {
+  if (n >= 1e3) return usd(n);
+  if (n >= 1) return `$${n.toFixed(2)}`;
+  if (n >= 0.01) return `$${n.toFixed(4).replace(/0+$/, "").replace(/\.$/, "")}`;
+  const places = Math.min(12, Math.ceil(-Math.log10(n)) + 3);
+  const s = n.toFixed(places).replace(/0+$/, "").replace(/\.$/, "");
+  return s === "0" ? "<$0.000000000001" : `$${s}`;
+};
+var change = (n) => {
+  const s = n.toFixed(2).replace(/\.?0+$/, "");
+  return `${n > 0 ? "+" : ""}${s === "-0" ? "0" : s}%`;
+};
+function featureNumbers(features) {
+  const out = /* @__PURE__ */ new Map();
+  for (const f of features ?? []) {
+    if (f.value === null) continue;
+    const n = Number(f.value);
+    if (Number.isFinite(n)) out.set(f.name, n);
+  }
+  return out;
+}
+function formatSnapshot(features) {
+  const f = featureNumbers(features);
+  const lines = [];
+  const price = f.get("price_usd");
+  const h1 = f.get("price_change_h1_pct");
+  const volume24 = f.get("volume_h24_usd");
+  const market = [];
+  if (price !== void 0 && price > 0) market.push(tokenPrice(price));
+  if (h1 !== void 0) market.push(`1h ${change(h1)}`);
+  if (volume24 !== void 0) market.push(`24h volume ${usd(volume24)}`);
+  if (market.length > 0) lines.push(`Market: ${market.join(", ")}.`);
+  const liquidity = f.get("reserve_usd");
+  const holders = f.get("holders_count");
+  const top10 = f.get("top10_holders_pct");
+  const size = [];
+  if (liquidity !== void 0) size.push(`Liquidity ${usd(liquidity)}`);
+  if (holders !== void 0) size.push(`${holders.toLocaleString("en-US")} holders`);
+  if (top10 !== void 0) size.push(`top 10 hold ${top10.toFixed(1)}%`);
+  if (size.length > 0) lines.push(`${size.join(", ")}.`);
+  const buys = f.get("h1_buys");
+  const sells = f.get("h1_sells");
+  const volume1 = f.get("volume_h1_usd");
+  const flow = [];
+  if (buys !== void 0 && sells !== void 0) {
+    flow.push(`${buys.toLocaleString("en-US")} buys vs ${sells.toLocaleString("en-US")} sells in the last hour`);
+  }
+  if (volume1 !== void 0 && volume24 !== void 0 && volume24 > 0) {
+    const pace = volume1 / (volume24 / 24);
+    if (Number.isFinite(pace) && pace >= 0.05) flow.push(`1h volume ${pace.toFixed(1)}x the 24h hourly average`);
+  }
+  if (flow.length > 0) lines.push(`${flow.join(", ")}.`);
+  return lines;
+}
 function formatCheck(pool, body, policy) {
   const receipt = guardrailReceipt(body, policy);
   const why = explain(body, policy);
   const rules = receipt["rules"];
   const threshold = POLICIES[policy].threshold_pct;
   const reason = why.reasons[0]?.text ?? why.cleared[0] ?? why.headline;
+  const snapshot = formatSnapshot(body.features);
   return [
-    `${receipt["decision"]} \u2014 ${short(pool)}`,
-    `${POLICIES[policy].name} policy \xB7 both rules must clear ${threshold}%`,
+    `Verdict: ${receipt["decision"]}`,
+    `Pool: ${pool}`,
+    `Policy: ${POLICIES[policy].name}. Both rules must clear ${threshold}%.`,
     "",
-    ...rules.map((r) => `${r.rule}: ${r.p_pct === null ? "no call" : `${r.p_pct.toFixed(1)}%`} ${r.clears_policy ? "clears" : "below"} ${threshold}%`),
+    ...snapshot,
+    ...snapshot.length > 0 ? [""] : [],
+    ...rules.map(
+      (r) => r.p_pct === null ? `${r.rule}: no forecast` : `${r.rule}: ${r.p_pct.toFixed(1)}% (${r.clears_policy ? "clears" : "below"} ${threshold}%)`
+    ),
     "",
     `Why: ${reason}`,
-    `Security: ${body.security.blocks.length ? body.security.blocks.join(", ") : "four checks cleared"}`,
+    `Security: ${body.security.blocks.length ? `blocked by ${body.security.blocks.join(", ")}` : "all four checks cleared"}.`,
     `Receipt: ${short(receipt["receiptSha256"], 10, 6)}`,
     "",
     "Verify: https://tailcall.vercel.app/verify",
@@ -19476,14 +19559,14 @@ function formatCheck(pool, body, policy) {
 }
 function formatRecord(summary) {
   const rules = Object.entries(summary.byRule).map(
-    ([name, r]) => `${name}: ${r.resolved} resolved \xB7 ${r.yes} yes \xB7 mean ${r.meanPct === null ? "n/a" : `${r.meanPct}%`}`
+    ([name, r]) => `${name}: ${r.resolved} resolved, ${r.yes} yes, mean ${r.meanPct === null ? "n/a" : `${r.meanPct}%`}`
   );
   const bss = summary.skill.bss === null ? "n/a" : signed(summary.skill.bss);
   const brier = summary.skill.meanBrier === null ? "n/a" : summary.skill.meanBrier.toFixed(3);
   return [
-    `Tailcall sealed record \xB7 ${summary.network}`,
-    `${summary.sealed} sealed \xB7 ${summary.revealed} revealed \xB7 ${summary.resolved} resolved \xB7 ${summary.unresolvable} unresolvable \xB7 ${summary.pending} pending`,
-    `Right ${summary.right} \xB7 wrong ${summary.wrong} \xB7 BSS ${bss} \xB7 mean Brier ${brier}`,
+    `Tailcall sealed record: ${summary.network === "solana-devnet" ? "Solana devnet" : summary.network}`,
+    `${summary.sealed} sealed, ${summary.revealed} revealed, ${summary.resolved} resolved, ${summary.unresolvable} unresolvable, ${summary.pending} pending`,
+    `Right ${summary.right}, wrong ${summary.wrong}. BSS ${bss}, mean Brier ${brier}.`,
     "",
     ...rules,
     "",
@@ -19492,12 +19575,13 @@ function formatRecord(summary) {
   ].join("\n");
 }
 var HELP = [
-  "Tailcall \u2014 will this Solana pool hold for the next hour?",
+  "Tailcall: will this Solana pool hold for the next hour?",
   "",
   "Send a pool address, or /check <pool> [conservative|balanced|speculative].",
-  "A check takes up to a minute; the default policy is balanced.",
-  "/record \u2014 the sealed record, read from Solana devnet",
-  "/help \u2014 this message",
+  "A check takes up to a minute. The default policy is balanced.",
+  "",
+  "/record: the sealed record, read from Solana devnet",
+  "/help: this message",
   "",
   "One check per chat every 2 minutes. Forecasts, not financial advice. Data by CoinGecko."
 ].join("\n");
@@ -19519,7 +19603,7 @@ async function handleUpdate(update, deps, send2) {
   const chatId = msg.chat?.id;
   if (typeof chatId !== "number") return;
   if (msg.chat?.type !== "private") {
-    await send2(chatId, "DM the bot to run a check. The sealed record is at https://tailcall.vercel.app/#record.");
+    await send2(chatId, "This bot works in direct messages. The sealed record is at https://tailcall.vercel.app/#record.");
     return;
   }
   try {
@@ -19543,7 +19627,7 @@ async function handleUpdate(update, deps, send2) {
       return;
     }
     lastCheck.set(String(chatId), now);
-    await send2(chatId, `Checking ${short(cmd.pool)} under ${POLICIES[cmd.policy].name.toLowerCase()}\u2026 this takes up to a minute.`);
+    await send2(chatId, `Checking pool ${short(cmd.pool)} under the ${POLICIES[cmd.policy].name.toLowerCase()} policy. This takes up to a minute.`);
     const { status, body } = await deps.check(cmd.pool, `tg:${chatId}`);
     const b = body;
     if (b.ok !== true) {
@@ -40647,6 +40731,148 @@ async function checkTradePrice(token, quote, maxGap, deps) {
   }
 }
 
+// apps/web/src/jupiter.ts
+init_define_BASE_RATES();
+var USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+var JUPITER_ORDER_ENDPOINT = "https://api.jup.ag/swap/v2/order";
+var JUPITER_TOKENS_ENDPOINT = "https://lite-api.jup.ag/tokens/v2/search";
+var MAINNET_RPC = "https://api.mainnet-beta.solana.com";
+var BUY_USDC_RAW = 1000000n;
+var fetchOf = (deps) => deps.fetchFn ?? ((url2, init) => fetch(url2, init));
+function ratioDecimal(numerator, denominator, places = 18) {
+  const scale = 10n ** BigInt(places);
+  const q = numerator * scale / denominator;
+  const padded = q.toString().padStart(places + 1, "0");
+  const whole = padded.slice(0, -places);
+  const frac = padded.slice(-places).replace(/0+$/, "");
+  return frac === "" ? whole : `${whole}.${frac}`;
+}
+async function rpcDecimals(mint, deps, fetchFn) {
+  try {
+    const res = await fetchFn(deps.rpcUrl ?? MAINNET_RPC, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [mint, { encoding: "base64" }] }),
+      ...deps.signal ? { signal: deps.signal } : {}
+    });
+    if (!res.ok) return null;
+    const body = await res.json();
+    const b64 = body.result?.value?.data?.[0];
+    if (typeof b64 !== "string") return null;
+    const bytes = Buffer.from(b64, "base64");
+    if (bytes.length < 82) return null;
+    const decimals = bytes[44];
+    return decimals !== void 0 && decimals >= 0 && decimals <= 18 ? decimals : null;
+  } catch {
+    return null;
+  }
+}
+async function jupiterDecimals(mint, deps, fetchFn) {
+  try {
+    const res = await fetchFn(`${JUPITER_TOKENS_ENDPOINT}?query=${encodeURIComponent(mint)}`, {
+      headers: { accept: "application/json" },
+      ...deps.signal ? { signal: deps.signal } : {}
+    });
+    if (!res.ok) return null;
+    const list = await res.json();
+    if (!Array.isArray(list)) return null;
+    const hit = list.find((t) => t.id === mint);
+    return typeof hit?.decimals === "number" && Number.isInteger(hit.decimals) && hit.decimals >= 0 && hit.decimals <= 18 ? hit.decimals : null;
+  } catch {
+    return null;
+  }
+}
+async function order(inputMint, outputMint, amount, deps, fetchFn) {
+  const url2 = `${JUPITER_ORDER_ENDPOINT}?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amount.toString()}`;
+  let res;
+  try {
+    res = await fetchFn(url2, { headers: { accept: "application/json" }, ...deps.signal ? { signal: deps.signal } : {} });
+  } catch {
+    return { ok: false, status: 502, error: "The Jupiter quote did not answer. Try again.", noRoute: false };
+  }
+  if (res.status === 429) return { ok: false, status: 503, error: "Jupiter is rate limiting the quote. Try again in a few seconds.", noRoute: false };
+  if (!res.ok) {
+    const noRoute = res.status === 400;
+    return { ok: false, status: 502, error: noRoute ? "Jupiter returned no route for this token right now." : `Jupiter returned no quote (HTTP ${res.status}).`, noRoute };
+  }
+  let body;
+  try {
+    body = await res.json();
+  } catch {
+    return { ok: false, status: 502, error: "Jupiter returned a quote that could not be read.", noRoute: false };
+  }
+  const d = body ?? {};
+  if (typeof d.outAmount !== "string" || !/^\d+$/.test(d.outAmount) || d.outAmount === "0") {
+    return { ok: false, status: 502, error: "Jupiter returned no route for this token right now.", noRoute: true };
+  }
+  return {
+    ok: true,
+    order: {
+      outAmount: d.outAmount,
+      router: typeof d.router === "string" ? d.router : null,
+      priceImpactPct: typeof d.priceImpactPct === "string" ? d.priceImpactPct : null
+    }
+  };
+}
+async function jupiterQuote(token, deps = {}) {
+  if (!POOL_RE2.test(token)) return { ok: false, status: 400, error: "token must be a Solana token mint address." };
+  if (token === USDC_MINT) return { ok: false, status: 400, error: "The token is USDC. A USDC quote is one dollar by definition." };
+  const fetchFn = fetchOf(deps);
+  const decimals = await rpcDecimals(token, deps, fetchFn) ?? await jupiterDecimals(token, deps, fetchFn);
+  if (decimals === null) return { ok: false, status: 502, error: "Could not read the token's decimals from Solana, so the quote cannot be priced." };
+  const at = (deps.now ?? (() => /* @__PURE__ */ new Date()))().toISOString();
+  const buy = await order(USDC_MINT, token, BUY_USDC_RAW, deps, fetchFn);
+  if (!buy.ok && !buy.noRoute) return buy;
+  if (buy.ok) {
+    const quote_price_usd = ratioDecimal(10n ** BigInt(decimals), BigInt(buy.order.outAmount));
+    if (quote_price_usd === "0") return { ok: false, status: 502, error: "The Jupiter route implies a price too small to record." };
+    return {
+      ok: true,
+      quote: {
+        source: "jupiter",
+        endpoint: JUPITER_ORDER_ENDPOINT,
+        side: "buy",
+        fetched_at: at,
+        router: buy.order.router,
+        in_mint: USDC_MINT,
+        out_mint: token,
+        in_amount: BUY_USDC_RAW.toString(),
+        out_amount: buy.order.outAmount,
+        price_impact_pct: buy.order.priceImpactPct === null ? null : Number(buy.order.priceImpactPct),
+        quote_price_usd
+      }
+    };
+  }
+  const one = 10n ** BigInt(decimals);
+  for (const whole of [1n, 1000n]) {
+    const sell = await order(token, USDC_MINT, one * whole, deps, fetchFn);
+    if (!sell.ok) {
+      if (!sell.noRoute) return sell;
+      continue;
+    }
+    const out = BigInt(sell.order.outAmount);
+    const quote_price_usd = ratioDecimal(out, whole * 1000000n);
+    if (quote_price_usd === "0") continue;
+    return {
+      ok: true,
+      quote: {
+        source: "jupiter",
+        endpoint: JUPITER_ORDER_ENDPOINT,
+        side: "sell",
+        fetched_at: at,
+        router: sell.order.router,
+        in_mint: token,
+        out_mint: USDC_MINT,
+        in_amount: (one * whole).toString(),
+        out_amount: sell.order.outAmount,
+        price_impact_pct: sell.order.priceImpactPct === null ? null : Number(sell.order.priceImpactPct),
+        quote_price_usd
+      }
+    };
+  }
+  return { ok: false, status: 502, error: "Jupiter returned no route between this token and USDC right now." };
+}
+
 // apps/web/src/record.ts
 init_define_BASE_RATES();
 
@@ -42472,11 +42698,11 @@ function featurize(set2, nowSec, poolAddress) {
     const hour = rows.filter((r) => typeof r.attributes?.block_timestamp === "string" && Date.parse(r.attributes.block_timestamp) >= (nowSec - 3600) * 1e3);
     const sum = (kind) => {
       const sel = hour.filter((r) => r.attributes?.kind === kind);
-      const usd = sel.reduce((a, r) => {
+      const usd2 = sel.reduce((a, r) => {
         const v = typeof r.attributes?.volume_in_usd === "string" ? dec(r.attributes.volume_in_usd) : void 0;
         return a === void 0 || v === void 0 ? void 0 : addDec(a, v);
       }, DEC_ZERO);
-      return { n: sel.length, usd };
+      return { n: sel.length, usd: usd2 };
     };
     const buys = sum("buy");
     const sells = sum("sell");
@@ -42492,11 +42718,11 @@ function featurize(set2, nowSec, poolAddress) {
     const hour = rows.filter((r) => typeof r.attributes?.block_timestamp === "string" && Date.parse(r.attributes.block_timestamp) >= (nowSec - 3600) * 1e3);
     const agg = (kind) => {
       const sel = hour.filter((r) => r.attributes?.kind === kind);
-      const usd = sel.reduce((a, r) => {
+      const usd2 = sel.reduce((a, r) => {
         const v = typeof r.attributes?.volume_in_usd === "string" ? dec(r.attributes.volume_in_usd) : void 0;
         return a === void 0 || v === void 0 ? void 0 : addDec(a, v);
       }, DEC_ZERO);
-      return { n: sel.length, usd };
+      return { n: sel.length, usd: usd2 };
     };
     const adds = agg("add");
     const removes = agg("remove");
@@ -43338,13 +43564,21 @@ function clientIp(req) {
   const fwd = req.headers["x-forwarded-for"];
   return (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || req.socket.remoteAddress || "unknown";
 }
-async function guardedPrice(token, quote, maxGap, ip) {
+async function guardedPrice(token, quote, maxGap, ip, jupiter = false) {
   if (!allowPrice(ip, Date.now())) return { status: 429, body: { ok: false, error: "Too many price checks right now. Try again in a few minutes." } };
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(new Error("timeout")), 6e4);
   try {
-    const r = await checkTradePrice(token, quote, maxGap, { env: process.env, signal: ctl.signal });
-    return r.ok ? { status: 200, body: { ok: true, receipt: r.receipt } } : { status: r.status, body: { ok: false, error: r.error } };
+    let derived2 = null;
+    let quoted = quote;
+    if (jupiter) {
+      const j = await jupiterQuote(token, { signal: ctl.signal });
+      if (!j.ok) return { status: j.status, body: { ok: false, error: j.error } };
+      derived2 = j.quote;
+      quoted = j.quote.quote_price_usd;
+    }
+    const r = await checkTradePrice(token, quoted, maxGap, { env: process.env, signal: ctl.signal });
+    return r.ok ? { status: 200, body: { ok: true, receipt: r.receipt, ...derived2 === null ? {} : { quote: derived2 } } } : { status: r.status, body: { ok: false, error: r.error } };
   } finally {
     clearTimeout(timer);
   }
@@ -43366,7 +43600,62 @@ async function guardedCheck(pool, ip, baseRates) {
     running--;
   }
 }
+var MCP_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tailcall MCP server</title>
+<style>
+body{margin:0;background:#faf9f6;color:#161616;font:16px/1.6 ui-sans-serif,system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:48px 24px}
+h1{font-size:28px;margin:0 0 8px}
+p{margin:0 0 16px}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px}
+pre{background:#fff;border:1px solid #ddd;border-radius:8px;padding:14px;overflow:auto}
+a{color:#0b5fff}
+.muted{color:#666;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Tailcall MCP server</h1>
+<p>This endpoint speaks the Model Context Protocol over HTTP <strong>POST</strong>. A browser GET cannot call it, so this page explains how to connect.</p>
+<p>Tailcall is a one-hour risk check for Solana pools. It is our own MCP server, not the CoinGecko MCP server.</p>
+<h2>Tools</h2>
+<ul>
+<li><code>check_pool</code>: two calibrated probabilities and a PASS or BLOCK with a verifiable receipt.</li>
+<li><code>check_trade_price</code>: compares a swap quote, or a live Jupiter route when you set <code>jupiter</code>, with CoinGecko's on-chain token price.</li>
+<li><code>verify_receipt</code>: recomputes a receipt with no key and no network.</li>
+<li><code>get_record</code>: reads the sealed record from Solana devnet.</li>
+</ul>
+<h2>Try it</h2>
+<pre>curl -s https://tailcall.vercel.app/mcp \\
+  -H 'content-type: application/json' \\
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'</pre>
+<p>No key, no session. The same API is documented for agents in <a href="/llms.txt">/llms.txt</a>.</p>
+<p><a href="/">Open the app</a> \xB7 <a href="/verify">Verify a receipt</a> \xB7 <a href="/llms.txt">Agent notes</a></p>
+<p class="muted">Data provided by CoinGecko. Forecasts, not financial advice.</p>
+</main>
+</body>
+</html>`;
+function mcpPage(res) {
+  res.statusCode = 200;
+  res.setHeader("content-type", "text/html; charset=utf-8");
+  res.setHeader("cache-control", "no-store");
+  res.end(MCP_PAGE);
+}
 async function mcpRoute(req, res, baseRates) {
+  if (req.method === "GET" || req.method === "HEAD") {
+    if (req.method === "HEAD") {
+      res.statusCode = 200;
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      res.setHeader("cache-control", "no-store");
+      res.end();
+      return;
+    }
+    return mcpPage(res);
+  }
   if (req.method !== "POST") {
     res.statusCode = 405;
     res.setHeader("allow", "POST");
@@ -43388,7 +43677,7 @@ async function mcpRoute(req, res, baseRates) {
   }
   const deps = {
     check: (pool, ip2) => guardedCheck(pool, ip2, baseRates),
-    price: (token, quote, maxGap, ip2) => guardedPrice(token, quote, maxGap, ip2),
+    price: (token, quote, maxGap, ip2, jupiter) => guardedPrice(token, quote, maxGap, ip2, jupiter),
     record: () => readRecord()
   };
   const ip = clientIp(req);
@@ -43412,7 +43701,13 @@ function makeHandler(baseRates) {
     }
     if (url2.searchParams.has("tick")) return send(res, 200, await nudgeTick(process.env));
     if (url2.searchParams.has("price") && req.method === "GET") {
-      const r2 = await guardedPrice(url2.searchParams.get("token") ?? "", url2.searchParams.get("quote_price_usd"), url2.searchParams.get("max_gap_bps"), clientIp(req));
+      const r2 = await guardedPrice(
+        url2.searchParams.get("token") ?? "",
+        url2.searchParams.get("quote_price_usd"),
+        url2.searchParams.get("max_gap_bps"),
+        clientIp(req),
+        url2.searchParams.has("jupiter")
+      );
       return send(res, r2.status, r2.body);
     }
     if (req.method !== "GET") return send(res, 405, { ok: false, error: "GET only." });

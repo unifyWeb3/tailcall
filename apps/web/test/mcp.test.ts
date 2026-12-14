@@ -27,6 +27,7 @@ interface Payload {
   receipt: { rules: { p_bps: number | null }[]; receiptSha256: string; programId: string };
   verdict: string;
   failures: string[];
+  quote?: { source: string; side: string; quote_price_usd: string } | null;
   sealed?: number;
   skill?: { bss: number | null };
   note?: string;
@@ -80,10 +81,12 @@ const RECORD: RecordSummary = {
 };
 const deps: McpDeps = {
   check: async (pool) => (pool === POOL ? { status: 200, body: result } : { status: 400, body: { ok: false, error: "That is not a Solana pool address." } }),
-  price: async (token, quote, maxGap) => {
+  price: async (token, quote, maxGap, _ip, jupiter) => {
     if (token !== MINT) return { status: 400, body: { ok: false, error: "token must be a Solana token mint address." } };
     const ref = { price_usd: "1.00", reserve_usd: "5000", last_trade_ts: Math.floor(Date.now() / 1000), fetched_at: new Date().toISOString() };
-    return { status: 200, body: { ok: true, receipt: buildPriceReceipt({ token, quote_price_usd: String(quote), max_gap_bps: Number(maxGap ?? 300) }, ref, new Date().toISOString()) } };
+    const quotePrice = jupiter === true ? "1.00" : String(quote);
+    const receipt = buildPriceReceipt({ token, quote_price_usd: quotePrice, max_gap_bps: Number(maxGap ?? 300) }, ref, new Date().toISOString());
+    return { status: 200, body: { ok: true, receipt, ...(jupiter === true ? { quote: { source: "jupiter", side: "buy", quote_price_usd: quotePrice } } : {}) } };
   },
   record: async () => RECORD,
 };
@@ -160,6 +163,16 @@ describe("check_trade_price and the combined decision", () => {
     expect(wide.decision).toBe("BLOCK");
     const bad = (await call("tools/call", { name: "check_trade_price", arguments: { token: "nope", quote_price_usd: 1 } })) as unknown as Rpc;
     expect(bad.result.isError).toBe(true);
+  });
+
+  it("jupiter mode derives the quote and returns it beside a verifiable receipt", async () => {
+    const out = payload(await call("tools/call", { name: "check_trade_price", arguments: { token: MINT, jupiter: true } }));
+    expect(out.decision).toBe("PASS");
+    expect(out.quote?.source).toBe("jupiter");
+    expect(out.quote?.side).toBe("buy");
+    expect(payload(await call("tools/call", { name: "verify_receipt", arguments: { receipt: out.receipt } })).verdict).toBe("VERIFIES");
+    const neither = (await call("tools/call", { name: "check_trade_price", arguments: { token: MINT } })) as unknown as Rpc;
+    expect(neither.result.isError).toBe(true);
   });
 
   it("check_pool with a quote adds the price check and needs both to pass; it also explains itself", async () => {

@@ -17,6 +17,7 @@ import { handleRpc, type McpDeps } from "./mcp.js";
 import { nudgeTick } from "./nudge.js";
 import { telegramRoute } from "./telegram.js";
 import { checkTradePrice } from "./trade.js";
+import { jupiterQuote, type JupiterQuote } from "./jupiter.js";
 import { securityOf, type Security, type SecurityFacts } from "./security.js";
 import { explainAll, type Why } from "./explain.js";
 import { fetchReference, gapBps, PRICE_ENDPOINT } from "./price.js";
@@ -417,13 +418,21 @@ function clientIp(req: IncomingMessage): string {
 }
 
 /** One rate-limited price check, shared by GET /api/check?price=1 and the MCP check_trade_price tool. */
-export async function guardedPrice(token: string, quote: unknown, maxGap: unknown, ip: string): Promise<{ status: number; body: unknown }> {
+export async function guardedPrice(token: string, quote: unknown, maxGap: unknown, ip: string, jupiter = false): Promise<{ status: number; body: unknown }> {
   if (!allowPrice(ip, Date.now())) return { status: 429, body: { ok: false, error: "Too many price checks right now. Try again in a few minutes." } };
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(new Error("timeout")), 60_000);
   try {
-    const r = await checkTradePrice(token, quote, maxGap, { env: process.env as Env, signal: ctl.signal });
-    return r.ok ? { status: 200, body: { ok: true, receipt: r.receipt } } : { status: r.status, body: { ok: false, error: r.error } };
+    let derived: JupiterQuote | null = null;
+    let quoted = quote;
+    if (jupiter) {
+      const j = await jupiterQuote(token, { signal: ctl.signal });
+      if (!j.ok) return { status: j.status, body: { ok: false, error: j.error } };
+      derived = j.quote;
+      quoted = j.quote.quote_price_usd;
+    }
+    const r = await checkTradePrice(token, quoted, maxGap, { env: process.env as Env, signal: ctl.signal });
+    return r.ok ? { status: 200, body: { ok: true, receipt: r.receipt, ...(derived === null ? {} : { quote: derived }) } } : { status: r.status, body: { ok: false, error: r.error } };
   } finally {
     clearTimeout(timer);
   }
@@ -448,8 +457,66 @@ export async function guardedCheck(pool: string, ip: string, baseRates: BaseRate
   }
 }
 
+/** A browser-friendly page for GET /mcp, so a judge pasting the URL does not see a blank 405. */
+const MCP_PAGE = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tailcall MCP server</title>
+<style>
+body{margin:0;background:#faf9f6;color:#161616;font:16px/1.6 ui-sans-serif,system-ui,sans-serif}
+main{max-width:720px;margin:0 auto;padding:48px 24px}
+h1{font-size:28px;margin:0 0 8px}
+p{margin:0 0 16px}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:14px}
+pre{background:#fff;border:1px solid #ddd;border-radius:8px;padding:14px;overflow:auto}
+a{color:#0b5fff}
+.muted{color:#666;font-size:14px}
+</style>
+</head>
+<body>
+<main>
+<h1>Tailcall MCP server</h1>
+<p>This endpoint speaks the Model Context Protocol over HTTP <strong>POST</strong>. A browser GET cannot call it, so this page explains how to connect.</p>
+<p>Tailcall is a one-hour risk check for Solana pools. It is our own MCP server, not the CoinGecko MCP server.</p>
+<h2>Tools</h2>
+<ul>
+<li><code>check_pool</code>: two calibrated probabilities and a PASS or BLOCK with a verifiable receipt.</li>
+<li><code>check_trade_price</code>: compares a swap quote, or a live Jupiter route when you set <code>jupiter</code>, with CoinGecko's on-chain token price.</li>
+<li><code>verify_receipt</code>: recomputes a receipt with no key and no network.</li>
+<li><code>get_record</code>: reads the sealed record from Solana devnet.</li>
+</ul>
+<h2>Try it</h2>
+<pre>curl -s https://tailcall.vercel.app/mcp \\
+  -H 'content-type: application/json' \\
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'</pre>
+<p>No key, no session. The same API is documented for agents in <a href="/llms.txt">/llms.txt</a>.</p>
+<p><a href="/">Open the app</a> · <a href="/verify">Verify a receipt</a> · <a href="/llms.txt">Agent notes</a></p>
+<p class="muted">Data provided by CoinGecko. Forecasts, not financial advice.</p>
+</main>
+</body>
+</html>`;
+
+function mcpPage(res: ServerResponse): void {
+  res.statusCode = 200;
+  res.setHeader("content-type", "text/html; charset=utf-8");
+  res.setHeader("cache-control", "no-store");
+  res.end(MCP_PAGE);
+}
+
 /** POST /mcp (rewritten to /api/check?mcp=1): Streamable HTTP, JSON responses, no sessions. */
 async function mcpRoute(req: IncomingMessage, res: ServerResponse, baseRates: BaseRates): Promise<void> {
+  if (req.method === "GET" || req.method === "HEAD") {
+    if (req.method === "HEAD") {
+      res.statusCode = 200;
+      res.setHeader("content-type", "text/html; charset=utf-8");
+      res.setHeader("cache-control", "no-store");
+      res.end();
+      return;
+    }
+    return mcpPage(res);
+  }
   if (req.method !== "POST") {
     res.statusCode = 405;
     res.setHeader("allow", "POST");
@@ -471,7 +538,7 @@ async function mcpRoute(req: IncomingMessage, res: ServerResponse, baseRates: Ba
   }
   const deps: McpDeps = {
     check: (pool, ip) => guardedCheck(pool, ip, baseRates),
-    price: (token, quote, maxGap, ip) => guardedPrice(token, quote, maxGap, ip),
+    price: (token, quote, maxGap, ip, jupiter) => guardedPrice(token, quote, maxGap, ip, jupiter),
     record: () => readRecord(),
   };
   const ip = clientIp(req);
@@ -496,7 +563,13 @@ export function makeHandler(baseRates: BaseRates) {
     }
     if (url.searchParams.has("tick")) return send(res, 200, await nudgeTick(process.env));
     if (url.searchParams.has("price") && req.method === "GET") {
-      const r = await guardedPrice(url.searchParams.get("token") ?? "", url.searchParams.get("quote_price_usd"), url.searchParams.get("max_gap_bps"), clientIp(req));
+      const r = await guardedPrice(
+        url.searchParams.get("token") ?? "",
+        url.searchParams.get("quote_price_usd"),
+        url.searchParams.get("max_gap_bps"),
+        clientIp(req),
+        url.searchParams.has("jupiter"),
+      );
       return send(res, r.status, r.body);
     }
     if (req.method !== "GET") return send(res, 405, { ok: false, error: "GET only." });

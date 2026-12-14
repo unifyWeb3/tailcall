@@ -59,6 +59,84 @@ export function parseCommand(text: string): TelegramCommand {
 const short = (text: string, head = 4, tail = 4): string => `${text.slice(0, head)}…${text.slice(-tail)}`;
 const signed = (n: number): string => `${n > 0 ? "+" : ""}${n.toFixed(2)}`;
 
+const compact = (n: number): string => {
+  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}b`;
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1)}m`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1)}k`;
+  return n.toFixed(0);
+};
+
+/** USD for display only: the receipt keeps the exact strings. */
+const usd = (n: number): string => `$${compact(n)}`;
+
+/** Small token prices need more places than a dollar amount; never exponent notation. */
+const tokenPrice = (n: number): string => {
+  if (n >= 1000) return usd(n);
+  if (n >= 1) return `$${n.toFixed(2)}`;
+  if (n >= 0.01) return `$${n.toFixed(4).replace(/0+$/, "").replace(/\.$/, "")}`;
+  const places = Math.min(12, Math.ceil(-Math.log10(n)) + 3);
+  const s = n.toFixed(places).replace(/0+$/, "").replace(/\.$/, "");
+  return s === "0" ? "<$0.000000000001" : `$${s}`;
+};
+
+const change = (n: number): string => {
+  const s = n.toFixed(2).replace(/\.?0+$/, "");
+  return `${n > 0 ? "+" : ""}${s === "-0" ? "0" : s}%`;
+};
+
+/** The evidence table as numbers, for display only; the receipt keeps every exact source string. */
+function featureNumbers(features: CheckLike["features"]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const f of features ?? []) {
+    if (f.value === null) continue;
+    const n = Number(f.value);
+    if (Number.isFinite(n)) out.set(f.name, n);
+  }
+  return out;
+}
+
+/**
+ * The market snapshot from the same CoinGecko fields the forecast used: price, the last hour's change,
+ * 24h volume, liquidity, holders and top-10 share, then 1h buys and sells and how the hour compares
+ * with the day's pace. Context, not a forecast; every line is a CoinGecko field, and any missing
+ * field is simply left out.
+ */
+export function formatSnapshot(features: CheckLike["features"]): string[] {
+  const f = featureNumbers(features);
+  const lines: string[] = [];
+  const price = f.get("price_usd");
+  const h1 = f.get("price_change_h1_pct");
+  const volume24 = f.get("volume_h24_usd");
+  const market: string[] = [];
+  if (price !== undefined && price > 0) market.push(tokenPrice(price));
+  if (h1 !== undefined) market.push(`1h ${change(h1)}`);
+  if (volume24 !== undefined) market.push(`24h volume ${usd(volume24)}`);
+  if (market.length > 0) lines.push(`Market: ${market.join(", ")}.`);
+
+  const liquidity = f.get("reserve_usd");
+  const holders = f.get("holders_count");
+  const top10 = f.get("top10_holders_pct");
+  const size: string[] = [];
+  if (liquidity !== undefined) size.push(`Liquidity ${usd(liquidity)}`);
+  if (holders !== undefined) size.push(`${holders.toLocaleString("en-US")} holders`);
+  if (top10 !== undefined) size.push(`top 10 hold ${top10.toFixed(1)}%`);
+  if (size.length > 0) lines.push(`${size.join(", ")}.`);
+
+  const buys = f.get("h1_buys");
+  const sells = f.get("h1_sells");
+  const volume1 = f.get("volume_h1_usd");
+  const flow: string[] = [];
+  if (buys !== undefined && sells !== undefined) {
+    flow.push(`${buys.toLocaleString("en-US")} buys vs ${sells.toLocaleString("en-US")} sells in the last hour`);
+  }
+  if (volume1 !== undefined && volume24 !== undefined && volume24 > 0) {
+    const pace = volume1 / (volume24 / 24);
+    if (Number.isFinite(pace) && pace >= 0.05) flow.push(`1h volume ${pace.toFixed(1)}x the 24h hourly average`);
+  }
+  if (flow.length > 0) lines.push(`${flow.join(", ")}.`);
+  return lines;
+}
+
 /** The chat reply for one check: verdict, both probabilities, the first reason, the receipt hash. */
 export function formatCheck(pool: string, body: CheckLike, policy: PolicyKey): string {
   const receipt = guardrailReceipt(body, policy);
@@ -66,14 +144,22 @@ export function formatCheck(pool: string, body: CheckLike, policy: PolicyKey): s
   const rules = receipt["rules"] as { rule: string; p_pct: number | null; clears_policy: boolean }[];
   const threshold = POLICIES[policy].threshold_pct;
   const reason = why.reasons[0]?.text ?? why.cleared[0] ?? why.headline;
+  const snapshot = formatSnapshot(body.features);
   return [
-    `${receipt["decision"] as string} — ${short(pool)}`,
-    `${POLICIES[policy].name} policy · both rules must clear ${threshold}%`,
+    `Verdict: ${receipt["decision"] as string}`,
+    `Pool: ${pool}`,
+    `Policy: ${POLICIES[policy].name}. Both rules must clear ${threshold}%.`,
     "",
-    ...rules.map((r) => `${r.rule}: ${r.p_pct === null ? "no call" : `${r.p_pct.toFixed(1)}%`} ${r.clears_policy ? "clears" : "below"} ${threshold}%`),
+    ...snapshot,
+    ...(snapshot.length > 0 ? [""] : []),
+    ...rules.map((r) =>
+      r.p_pct === null
+        ? `${r.rule}: no forecast`
+        : `${r.rule}: ${r.p_pct.toFixed(1)}% (${r.clears_policy ? "clears" : "below"} ${threshold}%)`,
+    ),
     "",
     `Why: ${reason}`,
-    `Security: ${body.security.blocks.length ? body.security.blocks.join(", ") : "four checks cleared"}`,
+    `Security: ${body.security.blocks.length ? `blocked by ${body.security.blocks.join(", ")}` : "all four checks cleared"}.`,
     `Receipt: ${short(receipt["receiptSha256"] as string, 10, 6)}`,
     "",
     "Verify: https://tailcall.vercel.app/verify",
@@ -85,14 +171,14 @@ export function formatCheck(pool: string, body: CheckLike, policy: PolicyKey): s
 /** The chat reply for /record, from the same live summary the MCP tool returns. */
 export function formatRecord(summary: RecordSummary): string {
   const rules = Object.entries(summary.byRule).map(
-    ([name, r]) => `${name}: ${r.resolved} resolved · ${r.yes} yes · mean ${r.meanPct === null ? "n/a" : `${r.meanPct}%`}`,
+    ([name, r]) => `${name}: ${r.resolved} resolved, ${r.yes} yes, mean ${r.meanPct === null ? "n/a" : `${r.meanPct}%`}`,
   );
   const bss = summary.skill.bss === null ? "n/a" : signed(summary.skill.bss);
   const brier = summary.skill.meanBrier === null ? "n/a" : summary.skill.meanBrier.toFixed(3);
   return [
-    `Tailcall sealed record · ${summary.network}`,
-    `${summary.sealed} sealed · ${summary.revealed} revealed · ${summary.resolved} resolved · ${summary.unresolvable} unresolvable · ${summary.pending} pending`,
-    `Right ${summary.right} · wrong ${summary.wrong} · BSS ${bss} · mean Brier ${brier}`,
+    `Tailcall sealed record: ${summary.network === "solana-devnet" ? "Solana devnet" : summary.network}`,
+    `${summary.sealed} sealed, ${summary.revealed} revealed, ${summary.resolved} resolved, ${summary.unresolvable} unresolvable, ${summary.pending} pending`,
+    `Right ${summary.right}, wrong ${summary.wrong}. BSS ${bss}, mean Brier ${brier}.`,
     "",
     ...rules,
     "",
@@ -102,12 +188,13 @@ export function formatRecord(summary: RecordSummary): string {
 }
 
 export const HELP = [
-  "Tailcall — will this Solana pool hold for the next hour?",
+  "Tailcall: will this Solana pool hold for the next hour?",
   "",
   "Send a pool address, or /check <pool> [conservative|balanced|speculative].",
-  "A check takes up to a minute; the default policy is balanced.",
-  "/record — the sealed record, read from Solana devnet",
-  "/help — this message",
+  "A check takes up to a minute. The default policy is balanced.",
+  "",
+  "/record: the sealed record, read from Solana devnet",
+  "/help: this message",
   "",
   "One check per chat every 2 minutes. Forecasts, not financial advice. Data by CoinGecko.",
 ].join("\n");
@@ -138,7 +225,7 @@ export async function handleUpdate(
   const chatId = msg.chat?.id;
   if (typeof chatId !== "number") return;
   if (msg.chat?.type !== "private") {
-    await send(chatId, "DM the bot to run a check. The sealed record is at https://tailcall.vercel.app/#record.");
+    await send(chatId, "This bot works in direct messages. The sealed record is at https://tailcall.vercel.app/#record.");
     return;
   }
   try {
@@ -164,7 +251,7 @@ export async function handleUpdate(
       return;
     }
     lastCheck.set(String(chatId), now);
-    await send(chatId, `Checking ${short(cmd.pool)} under ${POLICIES[cmd.policy].name.toLowerCase()}… this takes up to a minute.`);
+    await send(chatId, `Checking pool ${short(cmd.pool)} under the ${POLICIES[cmd.policy].name.toLowerCase()} policy. This takes up to a minute.`);
     const { status, body } = await deps.check(cmd.pool, `tg:${chatId}`);
     const b = body as Partial<CheckLike> & { error?: string };
     if (b.ok !== true) {

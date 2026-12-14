@@ -182,6 +182,11 @@ describe("check a pool (synthetic)", () => {
       return out;
     };
     expect((await call("POST", "/api/check?pool=" + POOL)).status).toBe(405);
+    const mcp = await call("GET", "/api/check?mcp=1");
+    expect(mcp.status).toBe(200);
+    expect(mcp.headers["content-type"]).toContain("text/html");
+    expect(mcp.body).toContain("Tailcall MCP server");
+    expect(mcp.body).toContain("tools/list");
     const bad = await call("GET", "/api/check?pool=nope");
     expect(bad.status).toBe(400);
     expect(bad.headers["cache-control"]).toBe("no-store");

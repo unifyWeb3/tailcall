@@ -25,7 +25,7 @@ export interface McpDeps {
   /** One rate-limited check: the same path as GET /api/check. */
   check(pool: string, ip: string): Promise<{ status: number; body: unknown }>;
   /** One rate-limited price check: the same path as GET /api/check?price=1. */
-  price(token: string, quote: unknown, maxGapBps: unknown, ip: string): Promise<{ status: number; body: unknown }>;
+  price(token: string, quote: unknown, maxGapBps: unknown, ip: string, jupiter?: boolean): Promise<{ status: number; body: unknown }>;
   /** The sealed record from devnet; null when the RPC did not answer. */
   record(): Promise<RecordSummary | null>;
 }
@@ -38,6 +38,11 @@ export interface RuleLike {
   readonly b1_bps: number;
   readonly failures: readonly string[];
 }
+export interface FeatureLike {
+  readonly name: string;
+  readonly value: string | null;
+  readonly unit: string;
+}
 export interface CheckLike {
   readonly ok: true;
   readonly pool: string;
@@ -49,6 +54,8 @@ export interface CheckLike {
   readonly receipt_hash: string;
   readonly security: Security;
   readonly rules: readonly RuleLike[];
+  /** The evidence table the check already returns; the Telegram reply turns it into a short market snapshot. */
+  readonly features?: readonly FeatureLike[];
 }
 
 /** Same receipt as `guardrailReceipt` in apps/web/public/app.js, so `verify_receipt` accepts it. */
@@ -101,15 +108,16 @@ const TOOLS = [
   {
     name: "check_trade_price",
     description:
-      "Price check for an agent trade: compares the price a swap quote implies with CoinGecko's on-chain token price (/onchain/simple/networks/solana/token_price) and returns PASS or BLOCK in a hashed receipt that verify_receipt can check. BLOCKs when the gap is wider than max_gap_bps, when CoinGecko reports a last trade for the token more than 15 minutes old, or when CoinGecko has no price. One CoinGecko call, no forecast, fast. Data provided by CoinGecko. Not financial advice.",
+      "Price check for an agent trade: compares the price a swap quote implies with CoinGecko's on-chain token price (/onchain/simple/networks/solana/token_price) and returns PASS or BLOCK in a hashed receipt that verify_receipt can check. Pass quote_price_usd, or set jupiter:true and Tailcall derives the price from a live Jupiter Swap V2 route (1 USDC in, or 1 token out when there is no buy route). BLOCKs when the gap is wider than max_gap_bps, when CoinGecko reports a last trade for the token more than 15 minutes old, or when CoinGecko has no price. One CoinGecko call, no forecast, fast. Data provided by CoinGecko; Jupiter provides the optional quote. Not financial advice.",
     inputSchema: {
       type: "object",
       properties: {
         token: { type: "string", description: "Solana token mint address (the token being bought or sold)." },
-        quote_price_usd: { type: "number", description: "USD price per one token implied by the swap quote (for example USD value in divided by tokens out)." },
+        quote_price_usd: { type: "number", description: "USD price per one token implied by the swap quote (for example USD value in divided by tokens out). Omit when jupiter is true." },
+        jupiter: { type: "boolean", description: "When true, Tailcall asks Jupiter for a live USDC route and derives quote_price_usd from it. Keyless and rate-limited; do not send quote_price_usd at the same time." },
         max_gap_bps: { type: "integer", description: "Widest quote-to-market gap allowed, in basis points (10 to 2000, default 300 = 3%)." },
       },
-      required: ["token", "quote_price_usd"],
+      required: ["token"],
     },
   },
   {
@@ -172,10 +180,25 @@ async function callTool(name: string, args: Json, ip: string, deps: McpDeps): Pr
   }
   if (name === "check_trade_price") {
     const token = typeof args["token"] === "string" ? args["token"].trim() : "";
-    const { status, body } = await deps.price(token, args["quote_price_usd"], args["max_gap_bps"], ip);
-    const b = body as { ok?: boolean; receipt?: unknown; error?: string };
+    const jupiter = args["jupiter"] === true;
+    if (!jupiter && args["quote_price_usd"] === undefined) {
+      return text("Give quote_price_usd, or set jupiter:true and Tailcall will derive it from a live Jupiter route.", true);
+    }
+    const { status, body } = await deps.price(token, jupiter ? undefined : args["quote_price_usd"], args["max_gap_bps"], ip, jupiter);
+    const b = body as { ok?: boolean; receipt?: unknown; quote?: unknown; error?: string };
     if (b.ok !== true) return text(`${b.error ?? "The price check failed."} (HTTP ${status})`, true);
-    return text(JSON.stringify({ decision: (b.receipt as { decision: string }).decision, receipt: b.receipt, note: "A price check, not advice. Prices move: check again right before trading. Verify with verify_receipt. Data provided by CoinGecko." }, null, 2));
+    return text(
+      JSON.stringify(
+        {
+          decision: (b.receipt as { decision: string }).decision,
+          quote: b.quote ?? null,
+          receipt: b.receipt,
+          note: "A price check, not advice. Prices move: check again right before trading. The optional quote is a live Jupiter route; the reference price is CoinGecko's. Verify with verify_receipt.",
+        },
+        null,
+        2,
+      ),
+    );
   }
   if (name === "get_record") {
     const record = await deps.record();

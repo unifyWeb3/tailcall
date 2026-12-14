@@ -12,10 +12,11 @@ financial advice. No edge is claimed.
 
 MCP clients: add `https://tailcall.vercel.app/mcp` (Streamable HTTP, no key). Tools: `check_pool`
 (pool, policy, optional quote_price_usd) returns the receipt with PASS or BLOCK and why;
-`check_trade_price` (token, quote_price_usd, max_gap_bps) compares a swap quote with CoinGecko's
-token price; `verify_receipt` checks either kind of receipt; `get_record` reads the sealed record
-from devnet (counts, per-rule results and the Brier skill score). The endpoint is POST-only; a
-browser GET returns 405 with `allow: POST`. The steps below are the same thing over plain HTTP.
+`check_trade_price` (token, quote_price_usd or jupiter: true, max_gap_bps) compares a swap quote,
+or a live Jupiter route, with CoinGecko's token price; `verify_receipt` checks either kind of receipt;
+`get_record` reads the sealed record
+from devnet (counts, per-rule results and the Brier skill score). The endpoint is POST-only for
+MCP; a browser GET returns a short usage page. The steps below are the same thing over plain HTTP.
 
 1. Call `GET https://tailcall.vercel.app/api/check?pool=<pool address>`. It takes up to about a minute.
    The limit is 6 checks per IP per 10 minutes. `?samples=1` lists three recent pools to try.
@@ -40,10 +41,15 @@ browser GET returns 405 with `allow: POST`. The steps below are the same thing o
 ## Before you send the swap: price check
 
 `GET https://tailcall.vercel.app/api/check?price=1&token=<token mint>&quote_price_usd=<USD per token>`
-(`max_gap_bps` optional, 10 to 2000, default 300). The answer is `receipt` with `decision` PASS or
+(`max_gap_bps` optional, 10 to 2000, default 300). Replace `quote_price_usd` with `jupiter=1` to
+derive the price from a live Jupiter Swap V2 USDC route; the derived quote comes back as `quote`
+beside the receipt and is not part of the hashed receipt. The answer is `receipt` with `decision` PASS or
 BLOCK, `gap_bps` and `blocks`: `PRICE_GAP_TOO_WIDE`, `PRICE_REFERENCE_STALE` (CoinGecko reports a last
 trade over 15 minutes old) or `PRICE_DATA_MISSING`. An HTTP error is not a pass: do not trade on one.
 Prices move, so run it right before you send.
+
+There is also a Telegram surface, @tailcall_check_bot, over the same check for people without an MCP
+client. It is not a separate pipeline or model.
 
 ## How to judge whether to trust it
 
