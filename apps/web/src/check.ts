@@ -19,6 +19,7 @@ import { checkTradePrice } from "./trade.js";
 import { securityOf, type Security, type SecurityFacts } from "./security.js";
 import { explainAll, type Why } from "./explain.js";
 import { fetchReference, gapBps, PRICE_ENDPOINT } from "./price.js";
+import { readRecord } from "./record.js";
 import type { PolicyKey } from "./policy.js";
 import { checkPoolList, openRuntime, realClock, refreshKeyStatus, type DataConfig, type Env } from "@tailcall/data";
 import {
@@ -467,7 +468,11 @@ async function mcpRoute(req: IncomingMessage, res: ServerResponse, baseRates: Ba
   } catch {
     return send(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error." } });
   }
-  const deps: McpDeps = { check: (pool, ip) => guardedCheck(pool, ip, baseRates), price: (token, quote, maxGap, ip) => guardedPrice(token, quote, maxGap, ip) };
+  const deps: McpDeps = {
+    check: (pool, ip) => guardedCheck(pool, ip, baseRates),
+    price: (token, quote, maxGap, ip) => guardedPrice(token, quote, maxGap, ip),
+    record: () => readRecord(),
+  };
   const ip = clientIp(req);
   const out = Array.isArray(msg) ? (await Promise.all(msg.map((m) => handleRpc(m, ip, deps)))).filter((x) => x !== null) : await handleRpc(msg, ip, deps);
   if (out === null || (Array.isArray(out) && out.length === 0)) {

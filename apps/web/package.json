@@ -5,6 +5,7 @@
   "type": "module",
   "dependencies": {
     "@tailcall/agent": "workspace:*",
+    "@tailcall/chain": "workspace:*",
     "@tailcall/core": "workspace:*",
     "@tailcall/data": "workspace:*"
   }

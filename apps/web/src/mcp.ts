@@ -1,11 +1,12 @@
 // Tailcall as an MCP server (Streamable HTTP, stateless, JSON responses): any MCP client can call
-// the pool check and verify a receipt. Two tools:
+// the pool check, verify a receipt and read the sealed record. Four tools:
 //   check_pool         the same check as GET /api/check, under a risk policy, returning the guardrail
 //                      receipt the page copies ("Copy guardrail JSON") and why it passed or blocked;
 //                      with quote_price_usd it also runs the trade price check
 //   check_trade_price  a swap quote against CoinGecko's token price: PASS or BLOCK, hashed receipt
 //   verify_receipt     apps/web/public/verify-core.js: recomputes calibrated p, the decision and the hash
 //                      of either kind of receipt
+//   get_record         the sealed record, read from Solana devnet: counts, per-rule results and Brier skill
 // This wraps Tailcall's own API; it is not the CoinGecko MCP server. The check shares the page's
 // rate limits. Data provided by CoinGecko (https://www.coingecko.com/en/api/).
 import { sha256Hex, utf8 } from "@tailcall/core";
@@ -17,6 +18,7 @@ const SUPPORTED = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 import { explain } from "./explain.js";
 import { POLICIES, type PolicyKey } from "./policy.js";
+import type { RecordSummary } from "./record.js";
 export { POLICIES, type PolicyKey };
 
 export interface McpDeps {
@@ -24,6 +26,8 @@ export interface McpDeps {
   check(pool: string, ip: string): Promise<{ status: number; body: unknown }>;
   /** One rate-limited price check: the same path as GET /api/check?price=1. */
   price(token: string, quote: unknown, maxGapBps: unknown, ip: string): Promise<{ status: number; body: unknown }>;
+  /** The sealed record from devnet; null when the RPC did not answer. */
+  record(): Promise<RecordSummary | null>;
 }
 
 interface RuleLike {
@@ -118,6 +122,12 @@ const TOOLS = [
       required: ["receipt"],
     },
   },
+  {
+    name: "get_record",
+    description:
+      "Read Tailcall's sealed record from Solana devnet: how many calls were sealed before their hour, how many are revealed, resolved, unresolvable or pending, the per-rule results, and the Brier skill score against the base rate. Use it to judge the forecaster before trusting check_pool. Read-only: it does not place, change or verify anything. A handful of resolved calls is not evidence of an edge.",
+    inputSchema: { type: "object", properties: {} },
+  },
 ];
 
 type Json = Record<string, unknown>;
@@ -167,6 +177,22 @@ async function callTool(name: string, args: Json, ip: string, deps: McpDeps): Pr
     if (b.ok !== true) return text(`${b.error ?? "The price check failed."} (HTTP ${status})`, true);
     return text(JSON.stringify({ decision: (b.receipt as { decision: string }).decision, receipt: b.receipt, note: "A price check, not advice. Prices move: check again right before trading. Verify with verify_receipt. Data provided by CoinGecko." }, null, 2));
   }
+  if (name === "get_record") {
+    const record = await deps.record();
+    if (record === null) {
+      return text("The devnet RPC did not answer, so the live record could not be read. The page reads the same accounts in your browser: https://tailcall.vercel.app/#record", true);
+    }
+    return text(
+      JSON.stringify(
+        {
+          ...record,
+          note: "This is the sealed production record, not the calibration sample. A small resolved sample is not evidence of an edge. Every call stays listed, hit or miss. The record page recomputes these numbers in the browser.",
+        },
+        null,
+        2,
+      ),
+    );
+  }
   if (name === "verify_receipt") {
     let receipt: unknown = args["receipt"];
     if (typeof receipt === "string") {
@@ -197,7 +223,7 @@ export async function handleRpc(msg: unknown, ip: string, deps: McpDeps): Promis
       protocolVersion: version,
       capabilities: { tools: {} },
       serverInfo: { name: "tailcall", version: "1.0.0" },
-      instructions: "Tailcall checks whether a Solana pool will hold for the next hour. Call check_pool, then verify_receipt on the receipt it returns. Forecasts only, not financial advice.",
+      instructions: "Tailcall checks whether a Solana pool will hold for the next hour. Call check_pool, verify_receipt on the receipt it returns, and get_record to see the sealed record before trusting the forecast. Forecasts only, not financial advice.",
     });
   }
   if (method === "ping") return rpcResult(id, {});

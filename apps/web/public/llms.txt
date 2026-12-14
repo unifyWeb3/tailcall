@@ -13,7 +13,8 @@ financial advice. No edge is claimed.
 MCP clients: add `https://tailcall.vercel.app/mcp` (Streamable HTTP, no key). Tools: `check_pool`
 (pool, policy, optional quote_price_usd) returns the receipt with PASS or BLOCK and why;
 `check_trade_price` (token, quote_price_usd, max_gap_bps) compares a swap quote with CoinGecko's
-token price; `verify_receipt` checks either kind of receipt. The steps below
+token price; `verify_receipt` checks either kind of receipt; `get_record` reads the sealed record
+from devnet (counts, per-rule results and the Brier skill score). The steps below
 are the same thing over plain HTTP.
 
 1. Call `GET https://tailcall.vercel.app/api/check?pool=<pool address>`. It takes up to about a minute.
@@ -49,6 +50,8 @@ Prices move, so run it right before you send.
 - The sealed record is public: https://tailcall.vercel.app/#record . Every call is committed to the
   Solana program 3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB (devnet) as a hash before its hour, then
   revealed, then resolved from CoinGecko data. Misses stay listed.
+- From an MCP client, `get_record` returns the same counts, per-rule results and Brier skill score,
+  read from devnet. It returns an error when the RPC does not answer rather than a stale record.
 - The program's upgrade authority is revoked, so its rules cannot change.
 - Check it yourself: check out the `tick-state` branch's `ledger/` folder and run
   `pnpm verify --ledger <that folder> --strict`; it re-derives every sealed call from devnet.
@@ -58,8 +61,8 @@ Prices move, so run it right before you send.
 ## One line to give your agent
 
 > Read https://tailcall.vercel.app/llms.txt and use Tailcall as my Solana pool risk check: before
-> buying a new pool, call `check_pool` under balanced, do not buy on BLOCK, keep the receipt, and
-> verify it with `verify_receipt`.
+> buying a new pool, read `get_record`, then call `check_pool` under balanced, do not buy on BLOCK,
+> keep the receipt, and verify it with `verify_receipt`.
 
 ## Links
 

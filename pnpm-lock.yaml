@@ -29,6 +29,9 @@ importers:
       '@tailcall/agent':
         specifier: workspace:*
         version: link:../../packages/agent
+      '@tailcall/chain':
+        specifier: workspace:*
+        version: link:../../packages/chain
       '@tailcall/core':
         specifier: workspace:*
         version: link:../../packages/core

@@ -1,9 +1,11 @@
-// The MCP surface: protocol handshake, tool list, check_pool and verify_receipt. check_pool runs
-// against a fake check; the receipt it returns must pass the same offline verifier a third party uses.
+// The MCP surface: protocol handshake, tool list, check_pool, verify_receipt and get_record.
+// check_pool runs against a fake check; the receipt it returns must pass the same offline verifier
+// a third party uses. get_record runs against a fake summary so the test never touches devnet.
 import { describe, expect, it } from "vitest";
 import { receiptHash, type ReceiptCore } from "../src/check.js";
 import { buildPriceReceipt } from "../src/price.js";
 import { guardrailReceipt, handleRpc, type McpDeps } from "../src/mcp.js";
+import type { RecordSummary } from "../src/record.js";
 import type { SecurityBlock } from "../src/security.js";
 
 
@@ -25,6 +27,9 @@ interface Payload {
   receipt: { rules: { p_bps: number | null }[]; receiptSha256: string; programId: string };
   verdict: string;
   failures: string[];
+  sealed?: number;
+  skill?: { bss: number | null };
+  note?: string;
 }
 
 const POOL = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
@@ -53,6 +58,26 @@ const result = {
   security: { ...CLEAN, blocks: [] as SecurityBlock[] },
   rules: core.rules.map((r) => ({ ...r, failures: [] as string[] })),
 };
+const RECORD: RecordSummary = {
+  network: "solana-devnet",
+  programId: "3E23jTQeZ413qSB6K8nnGfFYDPiii7bN2H6ekQTgcfKB",
+  upgradeAuthorityRevoked: true,
+  sealed: 28,
+  revealed: 22,
+  resolved: 9,
+  unresolvable: 13,
+  pending: 6,
+  right: 7,
+  wrong: 2,
+  skill: { resolved: 9, meanBrier: 0.259, bss: 0.42 },
+  byRule: {
+    LP_HOLD_1H: { resolved: 5, yes: 3, meanPct: 61.2 },
+    NO_CRASH_1H: { resolved: 4, yes: 2, meanPct: 58.4 },
+  },
+  agent: { authority: "EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD", pda: "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7" },
+  asOf: "2026-12-14T00:00:00.000Z",
+  recordUrl: "https://tailcall.vercel.app/#record",
+};
 const deps: McpDeps = {
   check: async (pool) => (pool === POOL ? { status: 200, body: result } : { status: 400, body: { ok: false, error: "That is not a Solana pool address." } }),
   price: async (token, quote, maxGap) => {
@@ -60,6 +85,7 @@ const deps: McpDeps = {
     const ref = { price_usd: "1.00", reserve_usd: "5000", last_trade_ts: Math.floor(Date.now() / 1000), fetched_at: new Date().toISOString() };
     return { status: 200, body: { ok: true, receipt: buildPriceReceipt({ token, quote_price_usd: String(quote), max_gap_bps: Number(maxGap ?? 300) }, ref, new Date().toISOString()) } };
   },
+  record: async () => RECORD,
 };
 const call = (method: string, params?: unknown, notification = false) => handleRpc({ jsonrpc: "2.0", ...(notification ? {} : { id: 1 }), method, ...(params === undefined ? {} : { params }) }, "1.2.3.4", deps);
 const payload = (r: unknown): Payload => JSON.parse((r as unknown as Rpc).result.content[0]!.text) as Payload;
@@ -74,9 +100,9 @@ describe("MCP protocol", () => {
     expect(other.result.protocolVersion).toBe("2025-06-18");
   });
 
-  it("lists both tools with input schemas, answers ping, ignores notifications", async () => {
+  it("lists every tool with input schemas, answers ping, ignores notifications", async () => {
     const r = (await call("tools/list")) as unknown as Rpc;
-    expect(r.result.tools!.map((t) => t.name)).toEqual(["check_pool", "check_trade_price", "verify_receipt"]);
+    expect(r.result.tools!.map((t) => t.name)).toEqual(["check_pool", "check_trade_price", "verify_receipt", "get_record"]);
     expect(r.result.tools!.every((t) => t.inputSchema)).toBe(true);
     expect(((await call("ping")) as unknown as Rpc).result).toEqual({});
     expect(await call("notifications/initialized", undefined, true)).toBeNull();
@@ -165,5 +191,24 @@ describe("verify_receipt", () => {
   it("reports non-JSON text as a tool error", async () => {
     const r = (await call("tools/call", { name: "verify_receipt", arguments: { receipt: "{not json" } })) as unknown as Rpc;
     expect(r.result.isError).toBe(true);
+  });
+});
+
+describe("get_record", () => {
+  it("serves the sealed record with its skill score and the small-sample caveat", async () => {
+    const out = payload(await call("tools/call", { name: "get_record", arguments: {} }));
+    expect(out.sealed).toBe(28);
+    expect(out.skill?.bss).toBe(0.42);
+    expect(out.note).toContain("not evidence of an edge");
+  });
+
+  it("says devnet did not answer instead of inventing a record", async () => {
+    const down = (await handleRpc(
+      { jsonrpc: "2.0", id: 6, method: "tools/call", params: { name: "get_record", arguments: {} } },
+      "ip",
+      { ...deps, record: async () => null },
+    )) as unknown as Rpc;
+    expect(down.result.isError).toBe(true);
+    expect(down.result.content[0]!.text).toContain("did not answer");
   });
 });

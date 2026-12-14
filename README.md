@@ -170,7 +170,7 @@ so a miss stays listed.
 
 Tailcall is also an MCP server (Streamable HTTP, no sessions, no key). It wraps our own API; it is
 not the CoinGecko MCP server (it works alongside it: an agent can use CoinGecko's own server for
-market data and Tailcall's for the guardrail). Three tools:
+market data and Tailcall's for the guardrail). Four tools:
 
 - `check_pool`: the same check as the page, under a risk policy (`conservative`, `balanced` or
   `speculative`), returning the guardrail receipt with `PASS` or `BLOCK`. It shares the page's rate
@@ -185,6 +185,10 @@ market data and Tailcall's for the guardrail). Three tools:
 - `verify_receipt`: the offline verifier as a tool, for both kinds of receipt. It recomputes each
   calibrated probability, the security blocks, the quote-to-market gap, the decision and the receipt
   hash, and refuses with every reason found.
+- `get_record`: the sealed production record, read from Solana devnet: sealed, revealed, resolved,
+  unresolvable and pending counts, per-rule results, and the Brier skill score against the base
+  rate. Read-only; use it to judge the forecaster before trusting a check. It says the RPC did not
+  answer rather than returning a stale record.
 
 ```sh
 claude mcp add --transport http tailcall https://tailcall.vercel.app/mcp
@@ -192,7 +196,7 @@ claude mcp add --transport http tailcall https://tailcall.vercel.app/mcp
 
 Any MCP client that supports HTTP servers takes the same URL. Or give an agent this line:
 
-> Read https://tailcall.vercel.app/llms.txt and use Tailcall as my Solana pool risk check: before buying a new pool, call `check_pool` under balanced, do not buy on BLOCK, keep the receipt, and verify it with `verify_receipt`.
+> Read https://tailcall.vercel.app/llms.txt and use Tailcall as my Solana pool risk check: before buying a new pool, read `get_record`, then call `check_pool` under balanced, do not buy on BLOCK, keep the receipt, and verify it with `verify_receipt`.
 
 Without a client:
 
@@ -249,11 +253,11 @@ No key and no funds are needed for the first two.
 
 ## Results
 
-State on 2026-12-13, 19:14 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative.
+State on 2026-12-14, 02:00 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative, and the MCP tool `get_record` returns the same numbers read from devnet.
 
 | Record | Calls | What it shows |
 | --- | --- | --- |
-| **Production (sealed)** | **28 sealed, 22 revealed, 9 resolved** | Mean Brier 0.259 and BSS +0.42 against the base rate on the 9 resolved calls; 13 unresolvable (CoinGecko data gaps), 6 pending. Nine calls are far too few to claim an edge. Every one stays listed, hit or miss |
+| **Production (sealed)** | **43 sealed, 35 revealed, 22 resolved** | Mean Brier 0.240 and BSS +0.25 against the base rate on the 22 resolved calls; 13 unresolvable (CoinGecko data gaps), 8 pending. Twenty-two calls is still a small sample: above the base rate, not evidence of an edge. Every one stays listed, hit or miss |
 | Rehearsal agent (demo key, devnet) | 6 sealed, 5 resolved | The full commit → reveal → resolve path works on chain. Mean Brier 0.388; not part of the record |
 | Shadow mode (no chain writes) | 135, from 2026-12-06 to 2026-12-07 | The raw agent was overconfident and scored below the base rate |
 
@@ -295,7 +299,7 @@ answer.
 | Part | Real | Simplified, and why |
 | --- | --- | --- |
 | Market data | Live CoinGecko on-chain API, Pro key, server-side only | Two rules and a one-hour horizon, so the record fills in days, not months |
-| The agent | LLM analyst, deterministic verifier, skeptic veto, calibration, on every check and every sealed call | Nine resolved calls so far (BSS +0.42 on that sample, too few to conclude); calibration removes overconfidence, it does not add skill |
+| The agent | LLM analyst, deterministic verifier, skeptic veto, calibration, on every check and every sealed call | Calibration removes overconfidence; it does not add skill. The live record (or `get_record`) shows the current score, including when it is at or below the base rate |
 | The record | Anchor program on Solana devnet; commit before t0, reveal checked by the program, no edit or close instruction, upgrade authority revoked | Devnet, not mainnet: the record proves timing and integrity, not money at risk |
 | Outcomes | Resolved from CoinGecko liquidity events and candles by a separate resolver key | The resolver is ours; `pnpm recheck` lets anyone re-derive an outcome with their own key |
 | The check page | Runs the same agent code and the same K as the sealed worker | Its answers are not sealed; only the worker's calls enter the record |
