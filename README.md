@@ -261,6 +261,8 @@ State on 2026-12-14, 02:00 UTC. This is a snapshot; the [live record](https://ta
 | Rehearsal agent (demo key, devnet) | 6 sealed, 5 resolved | The full commit → reveal → resolve path works on chain. Mean Brier 0.388; not part of the record |
 | Shadow mode (no chain writes) | 135, from 2026-12-06 to 2026-12-07 | The raw agent was overconfident and scored below the base rate |
 
+The worker seals calls in bursts as new pools are admitted, so the sealed and pending counts move; the resolved score changes more slowly. `get_record` and the page read the current state.
+
 Shadow record, by rule:
 
 | Rule | Resolved (YES) | Brier, agent | Brier, base rate | BSS |
