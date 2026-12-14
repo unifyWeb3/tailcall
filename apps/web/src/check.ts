@@ -15,6 +15,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { deriveSubKeys, sha256Hex, utf8 } from "@tailcall/core";
 import { handleRpc, type McpDeps } from "./mcp.js";
 import { nudgeTick } from "./nudge.js";
+import { telegramRoute } from "./telegram.js";
 import { checkTradePrice } from "./trade.js";
 import { securityOf, type Security, type SecurityFacts } from "./security.js";
 import { explainAll, type Why } from "./explain.js";
@@ -487,6 +488,12 @@ export function makeHandler(baseRates: BaseRates) {
   return async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (url.searchParams.has("mcp")) return mcpRoute(req, res, baseRates);
+    if (url.searchParams.has("telegram")) {
+      return telegramRoute(req, res, {
+        check: (pool, ip) => guardedCheck(pool, ip, baseRates),
+        record: () => readRecord(),
+      });
+    }
     if (url.searchParams.has("tick")) return send(res, 200, await nudgeTick(process.env));
     if (url.searchParams.has("price") && req.method === "GET") {
       const r = await guardedPrice(url.searchParams.get("token") ?? "", url.searchParams.get("quote_price_usd"), url.searchParams.get("max_gap_bps"), clientIp(req));

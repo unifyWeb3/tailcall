@@ -5,7 +5,7 @@
 # Tailcall
 
 [![MIT](https://img.shields.io/badge/license-MIT-black)](LICENSE)
-![tests](https://img.shields.io/badge/tests-289%20passing-2FA46A)
+![tests](https://img.shields.io/badge/tests-passing-2FA46A)
 ![network](https://img.shields.io/badge/network-Solana%20devnet-9945FF)
 ![data](https://img.shields.io/badge/data-CoinGecko%20on--chain%20API-8DC63F)
 [![live](https://img.shields.io/badge/live-tailcall.vercel.app-111111)](https://tailcall.vercel.app)
@@ -205,6 +205,26 @@ curl -s https://tailcall.vercel.app/mcp -H 'content-type: application/json' \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 ```
 
+A browser `GET` on `/mcp` returns `405` with `allow: POST` by design: MCP is JSON-RPC over `POST`,
+so there is nothing to see in an address bar. Use the curl above or an MCP client.
+
+A real session, trimmed (02:34 UTC):
+
+```console
+$ curl -s https://tailcall.vercel.app/mcp -H 'content-type: application/json' \
+    -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"check_pool","arguments":{"pool":"52Kh39tk2Y6vSEg4L74vM67gBuh1ox2jp4MnPhrzcvPW","policy":"balanced"}}}'
+{"decision":"BLOCK",
+ "policy":{"name":"Balanced","threshold_pct":60},
+ "receipt":{"rules":[{"rule":"LP_HOLD_1H","p_pct":54.5},
+                     {"rule":"NO_CRASH_1H","p_pct":62.3}],
+            "security":{"blocks":["SECURITY_DATA_MISSING"]},
+            "receiptSha256":"1f6eb75a584a5f6f83c2df7a8b279d3a7273871840c36006e6eb5e3ae377d60a"}}
+$ curl -s https://tailcall.vercel.app/mcp -H 'content-type: application/json' \
+    -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_record","arguments":{}}}'
+{"sealed":47,"revealed":43,"resolved":28,"unresolvable":13,"pending":6,
+ "right":19,"wrong":9,"skill":{"resolved":28,"meanBrier":0.2,"bss":0.23}}
+```
+
 An agent that does not speak MCP can read [`llms.txt`](apps/web/public/llms.txt) and call
 `GET /api/check?pool=` directly, or `GET /api/check?price=1&token=<mint>&quote_price_usd=<n>` for the
 price check. The code is `apps/web/src/mcp.ts`, tested in
@@ -253,11 +273,11 @@ No key and no funds are needed for the first two.
 
 ## Results
 
-State on 2026-12-14, 02:00 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative, and the MCP tool `get_record` returns the same numbers read from devnet.
+State on 2026-12-14, 02:35 UTC. This is a snapshot; the [live record](https://tailcall.vercel.app/#record) is authoritative, and the MCP tool `get_record` returns the same numbers read from devnet.
 
 | Record | Calls | What it shows |
 | --- | --- | --- |
-| **Production (sealed)** | **43 sealed, 35 revealed, 22 resolved** | Mean Brier 0.240 and BSS +0.25 against the base rate on the 22 resolved calls; 13 unresolvable (CoinGecko data gaps), 8 pending. Twenty-two calls is still a small sample: above the base rate, not evidence of an edge. Every one stays listed, hit or miss |
+| **Production (sealed)** | **47 sealed, 43 revealed, 28 resolved** | Mean Brier 0.200 and BSS +0.23 against the base rate on the 28 resolved calls; 13 unresolvable (CoinGecko data gaps), 6 pending. Twenty-eight calls is still a small sample: above the base rate, not evidence of an edge. Every one stays listed, hit or miss |
 | Rehearsal agent (demo key, devnet) | 6 sealed, 5 resolved | The full commit → reveal → resolve path works on chain. Mean Brier 0.388; not part of the record |
 | Shadow mode (no chain writes) | 135, from 2026-12-06 to 2026-12-07 | The raw agent was overconfident and scored below the base rate |
 

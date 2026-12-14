@@ -30,7 +30,7 @@ export interface McpDeps {
   record(): Promise<RecordSummary | null>;
 }
 
-interface RuleLike {
+export interface RuleLike {
   readonly rule: string;
   readonly decision: string;
   readonly p_bps: number | null;
@@ -38,7 +38,7 @@ interface RuleLike {
   readonly b1_bps: number;
   readonly failures: readonly string[];
 }
-interface CheckLike {
+export interface CheckLike {
   readonly ok: true;
   readonly pool: string;
   readonly base_token: string;

@@ -11,7 +11,8 @@
     { "path": "/api/check?tick=1", "schedule": "17 4 * * *" }
   ],
   "rewrites": [
-    { "source": "/mcp", "destination": "/api/check?mcp=1" }
+    { "source": "/mcp", "destination": "/api/check?mcp=1" },
+    { "source": "/api/telegram", "destination": "/api/check?telegram=1" }
   ],
   "headers": [
     { "source": "/(.*)", "headers": [

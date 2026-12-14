@@ -14,8 +14,8 @@ MCP clients: add `https://tailcall.vercel.app/mcp` (Streamable HTTP, no key). To
 (pool, policy, optional quote_price_usd) returns the receipt with PASS or BLOCK and why;
 `check_trade_price` (token, quote_price_usd, max_gap_bps) compares a swap quote with CoinGecko's
 token price; `verify_receipt` checks either kind of receipt; `get_record` reads the sealed record
-from devnet (counts, per-rule results and the Brier skill score). The steps below
-are the same thing over plain HTTP.
+from devnet (counts, per-rule results and the Brier skill score). The endpoint is POST-only; a
+browser GET returns 405 with `allow: POST`. The steps below are the same thing over plain HTTP.
 
 1. Call `GET https://tailcall.vercel.app/api/check?pool=<pool address>`. It takes up to about a minute.
    The limit is 6 checks per IP per 10 minutes. `?samples=1` lists three recent pools to try.
