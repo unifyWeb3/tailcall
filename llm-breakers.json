@@ -1,6 +1,6 @@
 {
   "v": 1,
-  "saved_at_ms": 1797484517799,
+  "saved_at_ms": 1797497797439,
   "breakers": [
     {
       "model": "minimaxai/minimax-m3.1-flash",
@@ -18,7 +18,7 @@
       "model": "moonshotai/kimi-k3.1-pro",
       "failures": 3,
       "state": "open",
-      "open_until_ms": 1797485036072
+      "open_until_ms": 1797498310020
     }
   ]
 }
