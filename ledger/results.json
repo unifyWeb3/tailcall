@@ -22,8 +22,8 @@
     }
   },
   "counts": {
-    "calls_committed": 120,
-    "call_accounts": 120,
+    "calls_committed": 124,
+    "call_accounts": 124,
     "ledger_records": 116,
     "sealed_as_of": 63
   },
