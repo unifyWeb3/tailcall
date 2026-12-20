@@ -1,0 +1,31 @@
+{
+  "call_id": "1397125361367754432",
+  "agent_authority": "EgMTkUVsPFc8H73Hhxiu3JGBoK1xdExNv1jzKu8gMACD",
+  "agent_pda": "13KPawKnBGXUNaCx15dvPeod3ZFavewmbN46uWgck4C7",
+  "call_pda": "Ff6ZPApdNkcaC9xW2b82gwATMVFYjzzvWDLugGXs8M33",
+  "pool": "Fs5KYvMNRKwV4XVpRsTY9Cxwn15cGUNys9eGQJ5S2aKr",
+  "rule_id": 1,
+  "t0": 1797783660,
+  "horizon_ts": 1797787260,
+  "p_bps": 8681,
+  "model": "nvidia/nemotron-3.5-lightning-30b-a3b#{\"chat_template_kwargs\":{\"enable_thinking\":false}}",
+  "raw_p_bps": 9800,
+  "b1_bps": 8557,
+  "calibration_k_e4": 1000,
+  "first_pass_grounded": true,
+  "card_grounded": true,
+  "gates_ran": 255,
+  "commitment": "9478b6d4b8014d425f69821b35fb42d93863e99a4342c46757fe26aa98aa30ee",
+  "canonical_call_bytes": "0101dcd78ab840cfb83d0053d8adf3387304d3c1d4afa05960aca80941a2dc5529e16c00286b000000007c0e286b00000000e92120a107000ca67e453838b67213f77eb1a1a408e4a0db95a04cdb74a6698736f992ddd9f0ff00021f29000000000000",
+  "salt": "748cabd7c45251fe7552510267d52651b835c2fabd19fc2e497880a6d4d2b8be",
+  "committed_ts": 1797783456,
+  "status": "Resolved",
+  "outcome": false,
+  "reason_code": null,
+  "tx": {
+    "commit": "2dvVACGJoLvHkwvpGyH3jxSpLNG151d7kTGqzVMjAQbeUyDvkBXqhxCesmMCup4uR3Yz5vH9FtbYsbMutmJcgV8N",
+    "reveal": "4dteH4qkU4C5W8sVYkroSjcHwCcJMmRxtoZmeEyFegqXYDT2Yfcm4j2L97PPoPxdrPAe9Evx7pXPwPL2tbMdp7YL",
+    "resolve": "baBreqw7FpPUJ7wppNxtqpqd8yirzKeoCY9aYbz1uxZ5U4tM9ECi6PrQ3nAnTgVCn8DiqMQL4SJFPDuujGcLPNb",
+    "unresolvable": null
+  }
+}
