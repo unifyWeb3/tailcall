@@ -22,9 +22,9 @@
     }
   },
   "counts": {
-    "calls_committed": 228,
-    "call_accounts": 228,
-    "ledger_records": 226,
+    "calls_committed": 232,
+    "call_accounts": 232,
+    "ledger_records": 228,
     "sealed_as_of": 63
   },
   "rules": {
@@ -100,7 +100,7 @@
       "status": "supported",
       "provisional": false,
       "ungrounded_numerals": 0,
-      "first_pass_grounding_rate": 0.876106
+      "first_pass_grounding_rate": 0.877193
     },
     "C3": {
       "status": "not evaluable"
